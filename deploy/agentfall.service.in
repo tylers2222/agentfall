@@ -1,0 +1,20 @@
+# systemd user unit template for `agentfall serve`. `make deploy` fills in
+# @SERVE_ARGS@ (e.g. SERVE_ARGS="-addr 127.0.0.1:8080 -repo owner/name") and
+# installs it on the target machine as ~/.config/systemd/user/agentfall.service.
+[Unit]
+Description=agentfall: OTLP trace collector and trace UI
+After=network-online.target
+
+[Service]
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# Optional AGENTFALL_UI_TOKEN=... (and other AGENTFALL_* settings), one per line.
+EnvironmentFile=-%h/.config/agentfall/env
+ExecStart=%h/.local/bin/agentfall serve \
+  -otlp-addr 127.0.0.1:4318 \
+  -db %h/.local/share/agentfall/agentfall.db \
+  @SERVE_ARGS@
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

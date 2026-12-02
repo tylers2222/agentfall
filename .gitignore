@@ -1,0 +1,8 @@
+bin/
+web/node_modules/
+*.tsbuildinfo
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+/agentfall

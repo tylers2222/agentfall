@@ -1,0 +1,429 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "coding-agent"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "agent-sdk"
+          },
+          "spans": [
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000001",
+              "name": "invoke_agent coding-agent",
+              "kind": 1,
+              "startTimeUnixNano": "1796000000000000000",
+              "endTimeUnixNano": "1796000010400000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "coding-agent"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000002",
+              "name": "chat claude-opus-5",
+              "kind": 1,
+              "startTimeUnixNano": "1796000000000000000",
+              "endTimeUnixNano": "1796000000740000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "claude-opus-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "900"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "340"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "4 steps"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000003",
+              "name": "execute_tool search_docs",
+              "kind": 1,
+              "startTimeUnixNano": "1796000000780000000",
+              "endTimeUnixNano": "1796000001960000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "search_docs"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "12 matches"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000004",
+              "name": "read_file",
+              "kind": 1,
+              "startTimeUnixNano": "1796000001120000000",
+              "endTimeUnixNano": "1796000001480000000",
+              "attributes": [
+                {
+                  "key": "work.cached",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "session.ts"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000005",
+              "name": "read_file",
+              "kind": 1,
+              "startTimeUnixNano": "1796000001180000000",
+              "endTimeUnixNano": "1796000001610000000",
+              "attributes": [
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "token.ts"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000006",
+              "name": "invoke_agent reviewer",
+              "kind": 1,
+              "startTimeUnixNano": "1796000002000000000",
+              "endTimeUnixNano": "1796000005400000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "reviewer"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "2 issues"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000007",
+              "name": "execute_tool grep",
+              "kind": 1,
+              "startTimeUnixNano": "1796000002060000000",
+              "endTimeUnixNano": "1796000002340000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "grep"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "9 hits"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000006"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000008",
+              "name": "chat claude-opus-5",
+              "kind": 1,
+              "startTimeUnixNano": "1796000002380000000",
+              "endTimeUnixNano": "1796000004900000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "claude-opus-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3100"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "380"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "412 lines"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000006"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "0000000000000009",
+              "name": "write_note",
+              "kind": 1,
+              "startTimeUnixNano": "1796000004940000000",
+              "endTimeUnixNano": "1796000005320000000",
+              "attributes": [
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "notes.md"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000006"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "000000000000000a",
+              "name": "execute_tool run_tests",
+              "kind": 1,
+              "startTimeUnixNano": "1796000005460000000",
+              "endTimeUnixNano": "1796000007180000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "run_tests"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "2 failing"
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "000000000000000b",
+              "name": "chat claude-opus-5",
+              "kind": 1,
+              "startTimeUnixNano": "1796000007220000000",
+              "endTimeUnixNano": "1796000008600000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "claude-opus-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "1650"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "460"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "3 edits"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "000000000000000c",
+              "name": "execute_tool run_tests",
+              "kind": 1,
+              "startTimeUnixNano": "1796000008640000000",
+              "endTimeUnixNano": "1796000009900000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "run_tests"
+                  }
+                },
+                {
+                  "key": "work.attempt",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "42 passed"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "000000000000000d",
+              "name": "commit",
+              "kind": 1,
+              "startTimeUnixNano": "1796000009940000000",
+              "endTimeUnixNano": "1796000010400000000",
+              "attributes": [
+                {
+                  "key": "work.detail",
+                  "value": {
+                    "stringValue": "3 files"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "parentSpanId": "0000000000000001"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
