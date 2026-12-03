@@ -8,6 +8,7 @@ import * as React from "react"
 import { Bot, ChevronRight, CircleAlert, Cpu, FileText, Pause, Play, Wrench, Zap } from "lucide-react"
 import { actorKey, actorLabel, actorStyle } from "@/lib/actor"
 import { latestStep, StepList, StepMarks, stepText, type TraceStep } from "@/components/ui/agent-steps"
+import { formatIdle, timeScale, type TimeBreak, type TimeScale } from "@/lib/timescale"
 import { cn } from "@/lib/utils"
 
 /** What produced the span. Drives the icon and whether the bar uses the accent color. */
@@ -65,6 +66,12 @@ export interface AgentTraceProps extends React.ComponentProps<"div"> {
   spans: TraceSpan[]
   /** Total run length in milliseconds. Defaults to the largest `end` in `spans`. */
   duration?: number
+  /** Long stretches with nothing running. Each is drawn as one narrow, labelled break. */
+  breaks?: TimeBreak[]
+  /** Total time nothing ran, for the header's working / idle split. */
+  idleMs?: number
+  /** Small tags after the title, e.g. the feature. */
+  tags?: string[]
   /** Run identifier shown in the header, e.g. `run_7c41f2`. Small and muted when `title` is set. */
   runId?: string
   /** Main header title, e.g. the feature or root span name. */
@@ -156,6 +163,9 @@ const STATUS_BADGE: Record<TraceRunStatus, { text: string; className: string }> 
   completed: { text: "Completed", className: "border-border text-muted-foreground" },
 }
 
+/** Drawn width of an idle break: room for its sideways label. */
+const BREAK_PX = 20
+
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v)
 
 /** Deterministic thousands separator — `toLocaleString` differs between server and client. */
@@ -216,8 +226,8 @@ interface TraceSpanRowProps {
   span: LaidSpan
   /** Position in the flattened run, used as the key into the loop's row table. */
   index: number
-  /** Total run length, so the bar can be positioned as a percentage of the timeline. */
-  total: number
+  /** Places the bar on the timeline. */
+  scale: TimeScale
   showTokens: boolean
   selected: boolean
   dimmed: boolean
@@ -235,7 +245,7 @@ interface TraceSpanRowProps {
 export const TraceSpanRow = React.memo(function TraceSpanRow({
   span,
   index,
-  total,
+  scale,
   showTokens,
   selected,
   dimmed,
@@ -247,13 +257,17 @@ export const TraceSpanRow = React.memo(function TraceSpanRow({
   const steps = span.steps ?? []
   const last = latestStep(steps)
   const now = last ? stepText(last, span.live && last.kind === "llm") : ""
-  const startPct = (span.start / total) * 100
-  const endPct = ((span.start + span.dur) / total) * 100
+  const startPct = scale.pos(span.start) * 100
+  const endPct = scale.pos(span.start + span.dur) * 100
+  // Free space beside the bar, up to the idle breaks around it.
+  const roomEnd = Math.min(100, ...scale.breaks.filter((b) => b.start >= span.start + span.dur).map((b) => scale.pos(b.start) * 100))
+  const roomStart = Math.max(0, ...scale.breaks.filter((b) => b.end <= span.start).map((b) => scale.pos(b.end) * 100))
+  const side = roomEnd - endPct >= 20 ? "right" : startPct - roomStart >= 20 ? "left" : "over"
   const Icon = KIND_ICON[span.kind ?? "tool"]
   const accent = span.kind === "agent" || span.kind === "model"
   const settled = span.status === "error" ? "error" : "done"
-  const left = `${(span.start / total) * 100}%`
-  const width = `${(span.dur / total) * 100}%`
+  const left = `${startPct}%`
+  const width = `${endPct - startPct}%`
 
   return (
     <div
@@ -421,27 +435,29 @@ export const TraceSpanRow = React.memo(function TraceSpanRow({
               className="absolute inset-0"
               style={{ clipPath: "inset(0 calc((1 - var(--p, 1)) * 100%) 0 0)" }}
             >
-              <StepMarks steps={steps} from={span.start} span={span.dur} />
+              <StepMarks steps={steps} from={span.start} to={span.start + span.dur} scale={scale} />
             </span>
           )}
           {span.status === "error" && (
             <span aria-hidden="true" className="bg-destructive absolute inset-y-0 right-0 w-1.5" />
           )}
         </div>
-        {/* What the agent is doing (or did last): right of the bar when there is room, else left of
-            it, else on the bar's end. */}
+        {/* What the agent is doing (or did last): right of the bar when there is room before the next
+            idle break, else left of it, else over whatever is there. */}
         {now && (
           <span
             className={cn(
               "text-muted-foreground group-data-[state=queued]/row:opacity-0 @max-md/trace:hidden pointer-events-none absolute top-1/2 max-w-[60%] -translate-y-1/2 truncate text-[11px] leading-4",
-              endPct > 62 && startPct <= 38 && "bg-card/90 rounded px-1"
+              side === "over" && "bg-card/90 z-10 rounded px-1"
             )}
             style={
-              endPct <= 62
-                ? { left: `calc(${endPct}% + 6px)`, maxWidth: `calc(${100 - endPct}% - 8px)` }
-                : startPct > 38
-                  ? { right: `calc(${100 - startPct}% + 6px)`, maxWidth: `calc(${startPct}% - 8px)` }
-                  : { right: `calc(${100 - endPct}% + 6px)` }
+              side === "right"
+                ? { left: `calc(${endPct}% + 6px)`, maxWidth: `calc(${roomEnd - endPct}% - 8px)` }
+                : side === "left"
+                  ? { right: `calc(${100 - startPct}% + 6px)`, maxWidth: `calc(${startPct - roomStart}% - 8px)` }
+                  : startPct > 38
+                    ? { right: `calc(${100 - startPct}% + 6px)` }
+                    : { right: `calc(${100 - endPct}% + 6px)` }
             }
           >
             {now}
@@ -482,7 +498,7 @@ function workUnits(rows: LaidSpan[]) {
 }
 
 /** Running / done / failed counts, the peak overlap, and the concurrency curve as an SVG path
- *  in (ms, count) space with y pointing down from `peak`. */
+ *  in (0..1000 along the axis, count) space with y pointing down from `peak`. */
 function parallelism(rows: LaidSpan[]) {
   const units = workUnits(rows)
   const events: [number, number][] = []
@@ -510,10 +526,11 @@ function parallelism(rows: LaidSpan[]) {
     failed,
     done: units.length - running - failed,
     peak,
-    path: (total: number) => {
+    path: (scale: TimeScale) => {
       const y = (v: number) => peak - v
-      const d = points.map(([t, v], i) => `${i ? "L" : "M"}${Math.min(t, total)} ${y(v)}`).join(" ")
-      return `${d} L${total} ${y(0)} Z`
+      const x = (t: number) => Math.min(1, scale.pos(t)) * 1000
+      const d = points.map(([t, v], i) => `${i ? "L" : "M"}${x(t)} ${y(v)}`).join(" ")
+      return `${d} L1000 ${y(0)} Z`
     },
   }
 }
@@ -532,6 +549,9 @@ function parallelism(rows: LaidSpan[]) {
 export function AgentTrace({
   spans,
   duration,
+  breaks,
+  idleMs = 0,
+  tags,
   runId = "run",
   title,
   status,
@@ -589,18 +609,34 @@ export function AgentTrace({
     () => Math.max(1, duration ?? rows.reduce((max, s) => Math.max(max, s.end), 0)),
     [rows, duration]
   )
+  // Width of the timeline column, from the same card-width steps as --gutter and --meta below.
+  const trackWidth =
+    Math.max(80, cardWidth - 24 - (cardWidth >= 448 ? gutterWidth + 144 : cardWidth >= 320 ? 132 + 80 : 96 + 60))
+  const scale = React.useMemo(() => timeScale(total, breaks, BREAK_PX / trackWidth), [total, breaks, trackWidth])
   const ticks = React.useMemo(() => {
-    const step = niceStep(total)
-    const out: number[] = []
-    for (let t = step; t < total; t += step) out.push(t)
+    const step = niceStep(scale.drawn)
+    const out: { t: number; pos: number }[] = []
+    const add = (from: number, to: number) => {
+      for (let t = Math.max(1, Math.ceil(from / step)) * step; t < to; t += step) {
+        const pos = scale.pos(t)
+        // Across a break, the next round tick can land on top of the last one.
+        if (out.length === 0 || (pos - out[out.length - 1]!.pos) * trackWidth >= 44) out.push({ t, pos })
+      }
+    }
+    let at = 0
+    for (const b of scale.breaks) {
+      add(at, b.start)
+      at = b.end
+    }
+    add(at, total)
     return out
-  }, [total])
+  }, [scale, total, trackWidth])
 
   // The loop reads props through this ref, so knobs apply live without restarting it. Written in an
   // effect rather than during render: effects still run before the browser paints the next frame.
-  const opts = React.useRef({ loop, speed, holdMs, showTokens, total })
+  const opts = React.useRef({ loop, speed, holdMs, showTokens, total, scale })
   useIsomorphicLayoutEffect(() => {
-    opts.current = { loop, speed, holdMs, showTokens, total }
+    opts.current = { loop, speed, holdMs, showTokens, total, scale }
   })
 
   const registerRow = React.useCallback((index: number, handle: RowHandle | null) => {
@@ -622,7 +658,8 @@ export function AgentTrace({
     const paint = () => {
       const t = timeRef.current
       const o = opts.current
-      const ratio = (t / o.total).toFixed(5)
+      const at = o.scale.pos(t)
+      const ratio = at.toFixed(5)
       if (ratio !== lastT) {
         root.style.setProperty("--t", ratio)
         lastT = ratio
@@ -632,9 +669,13 @@ export function AgentTrace({
         if (!row) continue
         const { span } = row
         const p = span.dur > 0 ? clamp((t - span.start) / span.dur, 0, 1) : t >= span.start ? 1 : 0
-        if (p !== row.lastP) {
-          row.el.style.setProperty("--p", p.toFixed(4))
-          row.lastP = p
+        // The fill follows the axis (a bar can cross a break); the numbers below follow real time.
+        const from = o.scale.pos(span.start)
+        const width = o.scale.pos(span.start + span.dur) - from
+        const fill = width > 0 ? clamp((at - from) / width, 0, 1) : p
+        if (fill !== row.lastP) {
+          row.el.style.setProperty("--p", fill.toFixed(4))
+          row.lastP = fill
         }
         const state = t < span.start ? "queued" : p < 1 ? "running" : span.status === "error" ? "error" : "done"
         if (state !== row.lastState) {
@@ -655,7 +696,9 @@ export function AgentTrace({
       }
 
       // The transport clock is a timecode: one fixed precision on both sides so digits do not jitter.
-      if (clockRef.current) clockRef.current.textContent = `${formatClock(t, o.total)} / ${formatClock(o.total, o.total)}`
+      if (clockRef.current) clockRef.current.textContent = 
+          // With idle time left out of the picture, the summary gives the total, split in two.
+          o.scale.breaks.length > 0 ? formatClock(t, o.total) : `${formatClock(t, o.total)} / ${formatClock(o.total, o.total)}`
       // The chip describes the run at the playhead, not the transport: at 6.4s of a 10.4s run the
       // agent was still working, whether or not the replay happens to be paused.
       const runState = t >= o.total ? "complete" : "running"
@@ -689,7 +732,9 @@ export function AgentTrace({
           timeRef.current = 0
         }
       } else {
-        timeRef.current += dt * o.speed
+        // Steps along the axis, so the replay crosses a break as fast as it is wide.
+        const next = o.scale.pos(timeRef.current) + (dt * o.speed) / o.scale.drawn
+        timeRef.current = next >= 1 ? o.total : o.scale.time(next)
         if (timeRef.current >= o.total) {
           timeRef.current = o.total
           if (o.loop) holdUntil = now + o.holdMs
@@ -769,7 +814,7 @@ export function AgentTrace({
   useIsomorphicLayoutEffect(() => {
     rowsRef.current.length = rows.length
     seekRef.current(timeRef.current)
-  }, [rows, total, showTokens, rowHeight, gutterWidth])
+  }, [rows, total, scale, showTokens, rowHeight, gutterWidth])
 
   // Moving the `defaultTime` knob seeks. The mount pass is skipped on purpose: the effect above has
   // already placed the playhead, and under reduced motion it belongs at the end of the run, not here.
@@ -796,7 +841,7 @@ export function AgentTrace({
     const inset = Number(el.dataset.inset ?? 0)
     const rect = el.getBoundingClientRect()
     const width = rect.width - inset * 2
-    if (width > 0) seekRef.current(((clientX - rect.left - inset) / width) * total)
+    if (width > 0) seekRef.current(scale.time(clamp((clientX - rect.left - inset) / width, 0, 1)))
   }
   const onScrubDown = (e: React.PointerEvent<HTMLElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -810,7 +855,7 @@ export function AgentTrace({
   }
 
   const onRailKeyDown = (e: React.KeyboardEvent) => {
-    const step = total / 50
+    const step = 1 / 50 // of the axis
     const delta: Record<string, number> = {
       ArrowRight: step,
       ArrowUp: step,
@@ -821,7 +866,7 @@ export function AgentTrace({
     }
     if (e.key === "Home") seekRef.current(0)
     else if (e.key === "End") seekRef.current(total)
-    else if (e.key in delta) seekRef.current(timeRef.current + (delta[e.key] ?? 0))
+    else if (e.key in delta) seekRef.current(scale.time(clamp(scale.pos(timeRef.current) + (delta[e.key] ?? 0), 0, 1)))
     else return
     e.preventDefault()
   }
@@ -885,6 +930,11 @@ export function AgentTrace({
             <span className="text-foreground min-w-0 truncate text-[13px] leading-tight font-medium" title={title}>
               {title}
             </span>
+            {tags?.map((tag) => (
+              <span key={tag} className="bg-muted text-muted-foreground max-w-[10rem] shrink-0 truncate rounded px-1.5 text-[11px] leading-4">
+                {tag}
+              </span>
+            ))}
             <span className="text-muted-foreground shrink-0 font-mono text-[11px] leading-none">{runId}</span>
           </>
         ) : (
@@ -906,7 +956,7 @@ export function AgentTrace({
       </div>
 
       {/* Parallelism: how many units of work run, finished and failed, and the most at once. */}
-      {parallel.count > 1 && (
+      {(parallel.count > 1 || scale.breaks.length > 0) && (
         <div data-slot="trace-summary" className="border-border text-muted-foreground flex flex-wrap items-center gap-x-2 border-b px-3 py-1.5 text-xs tabular-nums">
           <span className={cn(parallel.running > 0 && "text-primary font-medium")}>{parallel.running} running</span>
           <span aria-hidden="true">·</span>
@@ -917,6 +967,11 @@ export function AgentTrace({
           <span>
             peak <span className="text-foreground font-medium">{parallel.peak}</span> parallel
           </span>
+          {scale.breaks.length > 0 && (
+            <span className="ml-auto" title={`${formatSpan(total)} from start to end`}>
+              <span className="text-foreground font-medium">{formatSpan(total - idleMs)}</span> · {formatIdle(idleMs)}
+            </span>
+          )}
         </div>
       )}
 
@@ -940,11 +995,11 @@ export function AgentTrace({
             className="border-border @max-sm/trace:hidden relative h-7 cursor-ew-resize touch-none border-b select-none"
           >
             <div className={cn(trackBox, "inset-y-0")}>
-              {ticks.map((t) => (
+              {ticks.map(({ t, pos }) => (
                 <span
                   key={t}
                   className="text-muted-foreground absolute top-2 -translate-x-1/2 font-mono text-[10px] leading-none tabular-nums"
-                  style={{ left: `${(t / total) * 100}%` }}
+                  style={{ left: `${pos * 100}%` }}
                 >
                   {formatSpan(t)}
                 </span>
@@ -964,8 +1019,8 @@ export function AgentTrace({
               running
             </span>
             <div className={cn(trackBox, "inset-y-1")}>
-              <svg aria-hidden="true" className="block h-full w-full" viewBox={`0 0 ${total} ${parallel.peak}`} preserveAspectRatio="none">
-                <path d={parallel.path(total)} className="fill-primary/20 stroke-primary" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <svg aria-hidden="true" className="block h-full w-full" viewBox={`0 0 1000 ${parallel.peak}`} preserveAspectRatio="none">
+                <path d={parallel.path(scale)} className="fill-primary/20 stroke-primary" strokeWidth={1} vectorEffect="non-scaling-stroke" />
               </svg>
             </div>
             <span className="text-muted-foreground absolute top-0.5 right-[var(--pad)] font-mono text-[10px] leading-none tabular-nums">
@@ -977,11 +1032,11 @@ export function AgentTrace({
         <div className="relative py-1">
           {showRuler && (
             <div aria-hidden="true" className={cn(trackBox, "@max-sm/trace:hidden inset-y-0")}>
-              {ticks.map((t) => (
+              {ticks.map(({ t, pos }) => (
                 <span
                   key={t}
                   className="bg-border/60 absolute inset-y-0 w-px"
-                  style={{ left: `${(t / total) * 100}%` }}
+                  style={{ left: `${pos * 100}%` }}
                 />
               ))}
             </div>
@@ -996,7 +1051,7 @@ export function AgentTrace({
                   <TraceSpanRow
                     span={span}
                     index={i}
-                    total={total}
+                    scale={scale}
                     showTokens={showTokens}
                     selected={selected === span.id}
                     dimmed={dimmed}
@@ -1017,6 +1072,22 @@ export function AgentTrace({
               )
             })}
           </ol>
+
+          {/* Idle breaks: the axis is cut here. */}
+          <div className={cn(trackBox, "pointer-events-none inset-y-0")}>
+            {scale.breaks.map((b) => (
+              <div
+                key={b.start}
+                data-slot="trace-break"
+                className="idle-break absolute inset-y-0 flex justify-center overflow-hidden border-x border-dashed pt-11"
+                style={{ left: `${scale.pos(b.start) * 100}%`, width: `${(scale.pos(b.end) - scale.pos(b.start)) * 100}%` }}
+              >
+                <span className="text-foreground bg-card h-fit rotate-180 rounded py-1 text-[11px] leading-none font-medium whitespace-nowrap [writing-mode:vertical-rl]">
+                  {formatIdle(b.end - b.start)}
+                </span>
+              </div>
+            ))}
+          </div>
 
           {/* Playhead: one transform, driven by `--t` on the root. */}
           <div aria-hidden="true" className={cn(trackBox, "pointer-events-none inset-y-0")}>

@@ -221,7 +221,14 @@ func (s *SQLite) ListTraces(q domain.TraceQuery, now time.Time, staleAfter time.
 			       -- counted as actors, running work or failures.
 			       (json_type(sp.attributes, '$."work.task.span_id"') IS NOT NULL
 			        OR (sp.parent_span_id <> ''
-			            AND (sp.name LIKE 'claude\_code.%' ESCAPE '\' OR json_type(sp.attributes, '$."span.type"') IS NOT NULL))) AS step
+			            AND (sp.name LIKE 'claude\_code.%' ESCAPE '\' OR json_type(sp.attributes, '$."span.type"') IS NOT NULL))) AS step,
+			       NULLIF(trim(CAST(json_extract(sp.attributes, '$."work.title"') AS TEXT)), '') AS trace_title,
+			       -- A task, by the same rule as httpapi's isTaskSpan.
+			       (json_type(sp.attributes, '$."work.task.span_id"') IS NULL
+			        AND json_type(sp.attributes, '$."span.type"') IS NULL
+			        AND sp.name NOT LIKE 'claude\_code.%' ESCAPE '\'
+			        AND COALESCE(trim(CAST(json_extract(sp.attributes, '$."work.kind"') AS TEXT)), '') <> 'feature'
+			        AND EXISTS (SELECT 1 FROM json_each(sp.attributes) WHERE key LIKE 'work.%' OR key LIKE 'task.%')) AS task
 			FROM spans sp JOIN recent ON recent.trace_id = sp.trace_id
 		)
 		SELECT trace_id, min(start_ns),
@@ -239,7 +246,12 @@ func (s *SQLite) ListTraces(q domain.TraceQuery, now time.Time, staleAfter time.
 		        ORDER BY x.start_ns LIMIT 1),
 		       (SELECT x.title FROM s x WHERE x.trace_id = s.trace_id AND (x.parent_span_id = ''
 		            OR NOT EXISTS (SELECT 1 FROM s y WHERE y.trace_id = x.trace_id AND y.span_id = x.parent_span_id))
-		        ORDER BY x.start_ns LIMIT 1)
+		        ORDER BY x.start_ns LIMIT 1),
+		       (SELECT x.trace_title FROM s x WHERE x.trace_id = s.trace_id AND x.trace_title IS NOT NULL
+		        ORDER BY x.start_ns, x.span_id LIMIT 1),
+		       json_group_array(json_array(start_ns, CASE WHEN end_ns <> 0 THEN end_ns
+		                WHEN :now - received_ns <= stale_ns THEN :now
+		                ELSE received_ns + stale_ns END)) FILTER (WHERE task)
 		FROM s GROUP BY trace_id ORDER BY max(last) DESC, trace_id DESC`,
 		sql.Named("limit", q.Limit), sql.Named("bns", beforeNs), sql.Named("bid", beforeID), sql.Named("now", now.UnixNano()), sql.Named("stale", staleAfter.Nanoseconds()))
 	if err != nil {
@@ -250,10 +262,10 @@ func (s *SQLite) ListTraces(q domain.TraceQuery, now time.Time, staleAfter time.
 	for rows.Next() {
 		var t domain.TraceSummary
 		var start, end, last int64
-		var features, actors string
-		var service, root sql.NullString
+		var features, actors, tasks string
+		var service, root, title sql.NullString
 		if err := rows.Scan(&t.TraceID, &start, &end, &t.SpanCount, &t.Running, &t.Errors,
-			&features, &actors, &last, &service, &root); err != nil {
+			&features, &actors, &last, &service, &root, &title, &tasks); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(features), &t.Features)
@@ -261,7 +273,17 @@ func (s *SQLite) ListTraces(q domain.TraceQuery, now time.Time, staleAfter time.
 		slices.Sort(t.Features)
 		t.Start, t.Updated, t.Service = fromNanos(start), fromNanos(last), service.String
 		t.DurationMs = float64(end-start) / float64(time.Millisecond)
+		var pairs [][2]int64
+		_ = json.Unmarshal([]byte(tasks), &pairs)
+		busy := make([]domain.Interval, len(pairs))
+		for i, p := range pairs {
+			busy[i] = domain.Interval{Start: p[0], End: p[1]}
+		}
+		_, idle := domain.IdleBreaks(busy, start, end)
+		t.IdleMs = float64(idle) / float64(time.Millisecond)
 		switch {
+		case title.String != "":
+			t.Title = title.String
 		case len(t.Features) == 1:
 			t.Title = "Feature " + t.Features[0]
 		case len(t.Features) > 1:

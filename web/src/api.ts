@@ -8,6 +8,8 @@ export type TraceSummary = {
   service?: string;
   start: string;
   durationMs: number;
+  /** Part of durationMs when no task ran; set only when that was long. */
+  idleMs?: number;
   spanCount: number;
   running: number;
   errors: number;
@@ -49,10 +51,16 @@ export type TraceDetail = {
   model?: string;
   service?: string;
   duration: number;
+  idleMs?: number;
+  breaks?: { start: number; end: number }[];
   running: number;
   errors: number;
   spans: ViewSpan[];
 };
+
+/** Features to show as tags: none when the title is already made of them. */
+export const featureTags = (t: { title: string; features?: string[] }) =>
+  /^Features? /.test(t.title) && t.title.endsWith((t.features ?? []).join(", ")) ? [] : (t.features ?? []);
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path);

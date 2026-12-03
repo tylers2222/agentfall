@@ -629,3 +629,43 @@ func TestOrphanStepsAttachByTaskSpanID(t *testing.T) {
 		}
 	}
 }
+
+// The trace list and the trace view agree on the name (the first work.title)
+// and on idle time. Steps and feature rows are not tasks, so neither fills a gap.
+func TestTraceTitleAndIdleBreaks(t *testing.T) {
+	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "o.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	t0 := time.Unix(1_796_000_000, 0)
+	sp := func(id, parent, name string, from, to int, a map[string]any) domain.Span {
+		s := domain.Span{TraceID: "t", SpanID: id, ParentSpanID: parent, Name: name, Service: "obs", Start: t0.Add(time.Duration(from) * time.Minute), Attributes: a}
+		if to > 0 {
+			s.End = t0.Add(time.Duration(to) * time.Minute)
+		}
+		return s
+	}
+	if err := db.Append([]domain.Span{
+		sp("row", "", "ci-speed", 0, 1000, map[string]any{"work.feature": "ci-speed", "work.kind": "feature"}),
+		sp("later", "row", "b", 100, 200, map[string]any{"work.feature": "ci-speed", "work.title": "Second"}),
+		sp("intake", "row", "a", 1, 100, map[string]any{"work.title": " Cut CI time ", "task.title": "Plan it"}),
+		sp("step", "later", "claude_code.tool", 500, 600, map[string]any{"span.type": "tool", "task.id": "x"}),
+		sp("live", "row", "c", 1000, 0, map[string]any{"work.feature": "ci-speed"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := t0.Add(1010 * time.Minute)
+	list, err := db.ListTraces(domain.TraceQuery{Limit: 5}, now, 1e6*time.Hour)
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	v := buildTraceView("t", spansOf(t, db, "t"), viewOptions{now: now, staleAfter: 1e6 * time.Hour})
+	idle := float64(801 * time.Minute / time.Millisecond)
+	if l := list[0]; l.Title != "Cut CI time" || l.IdleMs != idle || fmt.Sprint(l.Features) != "[ci-speed]" {
+		t.Errorf("list: title %q idle %v features %v", l.Title, l.IdleMs, l.Features)
+	}
+	if v.Title != "Cut CI time" || v.IdleMs != idle || len(v.Breaks) != 1 || v.Breaks[0] != (breakView{200 * 60e3, 1000 * 60e3}) {
+		t.Errorf("view: title %q idle %v breaks %v", v.Title, v.IdleMs, v.Breaks)
+	}
+}

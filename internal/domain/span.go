@@ -82,7 +82,8 @@ type TraceSummary struct {
 	Service    string    `json:"service,omitempty"`
 	Start      time.Time `json:"start"`
 	DurationMs float64   `json:"durationMs"`
-	SpanCount  int       `json:"spanCount"` // stored spans; synthesized feature rows not counted
+	IdleMs     float64   `json:"idleMs,omitempty"` // part of DurationMs when no task ran; see IdleBreaks
+	SpanCount  int       `json:"spanCount"`        // stored spans; synthesized feature rows not counted
 	Running    int       `json:"running"`
 	Errors     int       `json:"errors"` // failed or stale spans
 	Updated    time.Time `json:"updated"`

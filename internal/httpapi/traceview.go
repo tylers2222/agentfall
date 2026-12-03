@@ -18,6 +18,7 @@ import (
 // grouping agent work into features and PRs. Every one is optional.
 const (
 	AttrFeature = "work.feature" // groups spans under one synthesized "Feature" row per trace
+	AttrTitle   = "work.title"   // names the whole trace; also the row's title when task.title is not set
 	AttrKind    = "work.kind"    // free-form: plan, slice, integrate, qa, ... ; "feature" marks an explicit feature row
 	AttrPR      = "work.pr"      // PR number, "owner/name#N" or a PR URL
 	AttrBranch  = "work.branch"  // branch, when vcs.ref.head.name is not set
@@ -49,10 +50,18 @@ type traceView struct {
 	Model    string          `json:"model,omitempty"`
 	Service  string          `json:"service,omitempty"`
 	Start    time.Time       `json:"start"`
-	Duration float64         `json:"duration"` // ms
+	Duration float64         `json:"duration"`         // ms
+	IdleMs   float64         `json:"idleMs,omitempty"` // part of Duration when no task ran
+	Breaks   []breakView     `json:"breaks,omitempty"` // long idle stretches, drawn as narrow breaks
 	Running  int             `json:"running"`
 	Errors   int             `json:"errors"`
 	Spans    []traceSpanView `json:"spans"`
+}
+
+// breakView is a long stretch with no task running, in ms from trace start.
+type breakView struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
 }
 
 // linkView is a span link. Known reports whether the linked trace is stored,
@@ -137,7 +146,11 @@ func buildTraceView(traceID string, spans []domain.Span, o viewOptions) traceVie
 	// tallies: a failed tool call inside a task that recovered is not a
 	// failed run.
 	v.Spans = extractSteps(v.Spans)
+	var busy []domain.Interval
 	for _, sv := range v.Spans {
+		if sv.Task {
+			busy = append(busy, domain.Interval{Start: sv.start.UnixNano(), End: sv.end.UnixNano()})
+		}
 		if sv.Running {
 			v.Running++
 		} else if sv.Status == "error" {
@@ -147,6 +160,11 @@ func buildTraceView(traceID string, spans []domain.Span, o viewOptions) traceVie
 	v.Spans, v.Features = groupFeatures(v.Spans, t0)
 	slices.Sort(v.Features)
 	v.Duration = ms(end.Sub(t0))
+	breaks, idle := domain.IdleBreaks(busy, t0.UnixNano(), end.UnixNano())
+	v.IdleMs = ms(idle)
+	for _, b := range breaks {
+		v.Breaks = append(v.Breaks, breakView{ms(time.Duration(b.Start - t0.UnixNano())), ms(time.Duration(b.End - t0.UnixNano()))})
+	}
 	v.Title = traceTitle(v.Features, spans)
 	return v
 }
@@ -295,7 +313,21 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
+// traceTitle is the first work.title in the trace, else its features, else its
+// root span's title. ListTraces (internal/store) follows the same rule.
 func traceTitle(features []string, sorted []domain.Span) string {
+	var titled domain.Span
+	for _, s := range sorted {
+		if attrText(s.Attributes, AttrTitle) == "" {
+			continue
+		}
+		if titled.SpanID == "" || (s.Start.Equal(titled.Start) && s.SpanID < titled.SpanID) {
+			titled = s
+		}
+	}
+	if titled.SpanID != "" {
+		return attrText(titled.Attributes, AttrTitle)
+	}
 	switch {
 	case len(features) == 1:
 		return "Feature " + features[0]
@@ -437,7 +469,7 @@ func spanTitle(s domain.Span, actor string) string {
 	a := s.Attributes
 	op := attrText(a, "gen_ai.operation.name")
 	t := strings.TrimSpace(s.Name)
-	if named := firstNonEmpty(attrText(a, "task.title"), attrText(a, "work.title")); named != "" {
+	if named := firstNonEmpty(attrText(a, "task.title"), attrText(a, AttrTitle)); named != "" {
 		t = named
 	} else if op != "" && (t == "" || t == op || strings.HasPrefix(t, op+" ")) {
 		rest := strings.TrimSpace(strings.TrimPrefix(t, op))

@@ -123,6 +123,11 @@
   }
 }
 
+/* A long idle stretch cut out of the time axis. Opaque, so bars read as broken there. */
+.idle-break {
+  background: repeating-linear-gradient(135deg, var(--muted) 0 4px, var(--card) 4px 8px);
+}
+
 /* Agent steps inside a task bar (web/src/components/ui/agent-steps.tsx):
    tool calls in the actor color, model calls a lighter shade, failures red.
    The task's own bar fades so the steps stand out on it. */

@@ -1,3 +1,4 @@
+import type { TimeScale } from "@/lib/timescale"
 import { cn } from "@/lib/utils"
 
 /** One agent step (a tool call, a model call, a hook) inside a task. Mirrors stepView in
@@ -42,8 +43,10 @@ export const stepClass = (st: TraceStep) =>
 const formatDur = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
 
-/** Steps as marks across a bar. `from`/`span` place them inside the parent's extent. Needs --actor-c. */
-export function StepMarks({ steps, from, span }: { steps: TraceStep[]; from: number; span: number }) {
+/** Steps as marks across a bar that runs `from`..`to` on the run's time scale. Needs --actor-c. */
+export function StepMarks({ steps, from, to, scale }: { steps: TraceStep[]; from: number; to: number; scale: TimeScale }) {
+  const left = scale.pos(from)
+  const span = scale.pos(to) - left
   if (span <= 0) return null
   return (
     <>
@@ -52,7 +55,7 @@ export function StepMarks({ steps, from, span }: { steps: TraceStep[]; from: num
           key={st.id}
           aria-hidden="true"
           className={cn("absolute inset-y-0 min-w-[2px]", stepClass(st))}
-          style={{ left: `${((st.start - from) / span) * 100}%`, width: `${(Math.max(0, st.end - st.start) / span) * 100}%` }}
+          style={{ left: `${((scale.pos(st.start) - left) / span) * 100}%`, width: `${(Math.max(0, scale.pos(st.end) - scale.pos(st.start)) / span) * 100}%` }}
         />
       ))}
     </>

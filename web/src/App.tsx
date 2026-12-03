@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { AgentTrace, formatSpan, type TraceSpan } from "@/components/ui/agent-trace";
 import { formatStepDur, StepList, StepMarks, stepTotals } from "@/components/ui/agent-steps";
 import { actorKey, actorLabel, actorStyle, assignColors } from "@/lib/actor";
+import { formatIdle, timeScale, type TimeScale } from "@/lib/timescale";
 import { cn } from "@/lib/utils";
-import { api, traceState, type TraceDetail, type TraceState, type TraceSummary, type ViewSpan } from "./api";
+import { api, featureTags, traceState, type TraceDetail, type TraceState, type TraceSummary, type ViewSpan } from "./api";
 
 const POLL_MS = 2000;
 const PAGE = 100;
@@ -137,10 +138,21 @@ export function App() {
                   <div className="text-muted-foreground mt-0.5 flex items-center gap-2 font-mono text-[11px] tabular-nums">
                     <ActorDots actors={t.actors ?? []} />
                     <span className="truncate">{t.service || "unknown service"}</span>
-                    <span>{formatMs(t.durationMs)}</span>
-                    <span>{t.spanCount} spans</span>
+                    <span className="shrink-0">
+                      {t.idleMs ? `${formatSpan(t.durationMs - t.idleMs)} · ${formatIdle(t.idleMs)}` : formatMs(t.durationMs)}
+                    </span>
+                    {!t.idleMs && <span className="shrink-0">{t.spanCount} spans</span>}
                     <span className="ml-auto shrink-0">{formatAgo(t.start)}</span>
                   </div>
+                  {featureTags(t).length > 0 && (
+                    <div className="mt-0.5 flex flex-wrap gap-1">
+                      {featureTags(t).map((f) => (
+                        <span key={f} className="text-muted-foreground max-w-full truncate rounded border px-1.5 text-[11px] leading-4">
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {t.running > 0 && (
                     <div className="text-primary mt-0.5 flex items-center gap-1.5 text-[11px] font-medium">
                       <span aria-hidden="true" className="bg-primary size-1.5 animate-pulse rounded-full motion-reduce:animate-none" />
@@ -175,6 +187,9 @@ export function App() {
                 key={detail.traceId}
                 spans={componentSpans}
                 duration={detail.duration}
+                breaks={detail.breaks}
+                idleMs={detail.idleMs}
+                tags={featureTags(detail)}
                 title={detail.title || undefined}
                 runId={detail.traceId.slice(0, 8)}
                 model={detail.model}
@@ -187,6 +202,7 @@ export function App() {
               {picked && (
                 <SpanPanel
                   span={picked}
+                  scale={timeScale(detail.duration, detail.breaks)}
                   color={picked.actor ? colors.get(actorKey(picked.actor)) : undefined}
                   traceId={detail.traceId}
                   onOpenSpan={(id) => setPickedId(id)}
@@ -337,12 +353,14 @@ const STATUS_TEXT: Record<string, string> = { ok: "ok", error: "error", cached: 
 
 function SpanPanel({
   span,
+  scale,
   color,
   traceId,
   onOpenSpan,
   onOpenTrace,
 }: {
   span: ViewSpan;
+  scale: TimeScale;
   color?: string;
   traceId: string;
   onOpenSpan: (spanId: string) => void;
@@ -409,7 +427,7 @@ function SpanPanel({
         )}
       </dl>
 
-      {span.steps && span.steps.length > 0 && <StepsSection span={span} color={color} />}
+      {span.steps && span.steps.length > 0 && <StepsSection span={span} scale={scale} color={color} />}
 
       {span.links && span.links.length > 0 && (
         <div className="mt-4">
@@ -462,7 +480,7 @@ function SpanPanel({
 }
 
 /** The selected task's steps: totals, a timeline strip, and the full list. */
-function StepsSection({ span, color }: { span: ViewSpan; color?: string }) {
+function StepsSection({ span, scale, color }: { span: ViewSpan; scale: TimeScale; color?: string }) {
   const steps = span.steps ?? [];
   const t = stepTotals(steps);
   const dur = Math.max(1, span.end - span.start);
@@ -489,7 +507,7 @@ function StepsSection({ span, color }: { span: ViewSpan; color?: string }) {
         )}
       </dl>
       <div className="bg-foreground/10 relative mt-2 h-3 overflow-hidden rounded-full" style={actorStyle(color)} aria-hidden="true">
-        <StepMarks steps={steps} from={span.start} span={dur} />
+        <StepMarks steps={steps} from={span.start} to={span.start + dur} scale={scale} />
       </div>
       <div className="text-muted-foreground mt-1 flex gap-3 text-[11px]" style={actorStyle(color)}>
         <span className="flex items-center gap-1"><span className="step-tool size-2 rounded-sm" />tool</span>

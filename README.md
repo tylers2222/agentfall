@@ -79,8 +79,9 @@ them still shows up, nested by `parentSpanId`.
 |---|---|
 | `gen_ai.agent.name` | **Who did it.** Each row starts with a colored pill for the actor: `gen_ai.agent.name`, else `task.role`, else `service.name`. |
 | `work.feature` | Groups spans under one **Feature** row per trace. The row is synthesized, unless one span in the group has `work.kind=feature`. |
+| `work.title` | **Names the trace** in the list and the header; its features then show as tags. One span is enough (the earliest wins), so set it on the task that starts the request. Also that row's title, unless it has `task.title`. |
 | `work.kind` | Free text such as `plan`, `build`, `review` or `qa`. Shown as a small tag after the title. |
-| `task.title` / `work.title` | Short row title, preferred over the span name. |
+| `task.title` | Short row title, preferred over the span name. |
 | `worker.id` | Worker chip after the actor pill, to tell apart several agents in the same role (`eng-2` shows `W2`). `host.name` works too. |
 | `work.task.span_id` | The task span this span is a step of. For exporters that send spans only when they end (Claude Code does): while a task runs, its steps arrive before their parent (the agent turn, still open), and this attaches them to the task anyway. Once the parent arrives, it decides. |
 | `work.pr` | PR number, `owner/name#N` or a PR URL: a PR badge, linked to the polled PR. `vcs.change.id` works too. |
@@ -96,6 +97,10 @@ them still shows up, nested by `parentSpanId`.
 it. Resource attributes under `work.*`, `task.*`, `gen_ai.agent.*` and `worker.*` are copied onto
 each span of the export (a span's own value wins), so an exporter you can only configure through
 `OTEL_RESOURCE_ATTRIBUTES` can still set them.
+
+**Idle time.** When no task runs for a long stretch (at least a minute, and a tenth of the working
+time), the waterfall draws it as one narrow break, such as "16h idle", and the run's total reads
+"5h 40m · 16h idle".
 
 **Tasks and steps.** A *task* is a span with `work.*` or `task.*` attributes. Under a task, an
 agent's own spans are *steps*: spans whose `service.name` differs from the task's, whose name
