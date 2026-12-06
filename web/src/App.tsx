@@ -197,6 +197,8 @@ export function App() {
                 selectedId={picked?.id ?? null}
                 focusActor={focusActor}
                 defaultTime={detail.duration}
+                autoPlay={false}
+                showTransport={false}
                 onSpanSelect={(s) => setPickedId(s.id)}
               />
               {picked && (
