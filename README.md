@@ -4,7 +4,7 @@
 and shows multi-agent runs at a glance: who is working on what, what runs in parallel, what each
 agent is doing right now, and what failed.
 
-![agentfall showing five agents working on one feature in parallel](docs/screenshot.png)
+![agentfall showing product, design, eng, QA and review agents shipping one feature in parallel](docs/screenshot.png)
 
 - **`agentfall serve`** is the collector and the web UI. It accepts OTLP/HTTP (protobuf and JSON)
   on `127.0.0.1:4318`, stores spans in SQLite, and serves the UI on `127.0.0.1:8080`.
