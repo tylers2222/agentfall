@@ -6,17 +6,8 @@ import (
 	"time"
 )
 
-// Interval is a stretch of time, in Unix nanoseconds.
 type Interval struct{ Start, End int64 }
 
-// IdleBreaks finds the long stretches between start and end in which none of
-// the busy intervals (a trace's tasks) ran. A stretch is long when it lasts at
-// least a minute and at least a tenth of the working time, so a pause that
-// would hardly show on the axis stays on it.
-//
-// idle is all the time nothing ran, short pauses included. It is zero when
-// there are no breaks: then the plain duration says enough. With no busy
-// intervals there is nothing to judge by, and no breaks.
 func IdleBreaks(busy []Interval, start, end int64) (breaks []Interval, idle time.Duration) {
 	if len(busy) == 0 {
 		return nil, 0

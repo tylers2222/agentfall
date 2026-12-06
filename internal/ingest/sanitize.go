@@ -12,13 +12,11 @@ import (
 	"github.com/tylers2222/agentfall/internal/domain"
 )
 
-// Limits applied to every span before it is queued. Anything over a limit is
-// truncated, not rejected.
 const (
 	maxNameBytes    = 1024
 	maxMessageBytes = 2048
 	maxKeyBytes     = 256
-	maxValueBytes   = 8 << 10 // per string attribute value
+	maxValueBytes   = 8 << 10
 	maxAttrs        = 128
 	maxListItems    = 128
 	maxDepth        = 4
@@ -30,13 +28,6 @@ var (
 	maxTime = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
 )
 
-// sanitize repairs what it can and drops spans it cannot store. It returns
-// the kept spans, how many were dropped, and the first reason for a drop.
-//
-// Dropped: a bad trace or span id, or a start time that is missing or out of
-// range. Repaired: a bad parent id (the span becomes a root), an end before
-// its start (clamped), bad links (removed), oversized strings (truncated),
-// NaN and Inf numbers (stored as strings).
 func sanitize(spans []domain.Span) (kept []domain.Span, rejected int, reason string) {
 	kept = spans[:0]
 	for _, s := range spans {
@@ -52,7 +43,6 @@ func sanitize(spans []domain.Span) (kept []domain.Span, rejected int, reason str
 	return kept, rejected, reason
 }
 
-// malformedPrefix names a placeholder span for one that didn't decode.
 const malformedPrefix = "malformed span: "
 
 func reject(s domain.Span) string {
@@ -114,12 +104,8 @@ func cleanMap(m map[string]any, depth int) map[string]any {
 	return out
 }
 
-// keptPrefixes are the attributes the UI reads; over the cap they are kept
-// before any others.
 var keptPrefixes = []string{"work.", "agentfall.", "obs.", "gen_ai.", "vcs.", "service."}
 
-// keepOrder sorts keys so the cap is deterministic: the attributes the UI
-// reads first, then the rest, each alphabetically.
 func keepOrder(m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -169,11 +155,9 @@ func cleanValue(v any, depth int) any {
 		}
 		return cleanMap(x, depth+1)
 	}
-	return v // bool, int64, nil
+	return v
 }
 
-// trunc cuts s to at most n bytes without splitting a UTF-8 character, and
-// replaces invalid UTF-8 so the JSON store always round-trips.
 func trunc(s string, n int) string {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "�")

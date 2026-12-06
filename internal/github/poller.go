@@ -1,6 +1,3 @@
-// Package github polls pull requests with the gh CLI. No webhooks: those
-// need a public URL. Spans are linked to PRs at read time, by PR number or
-// branch, so the poller knows nothing about spans.
 package github
 
 import (
@@ -16,10 +13,8 @@ import (
 	"github.com/tylers2222/agentfall/internal/domain"
 )
 
-// Runner runs gh with args and returns stdout. Swapped out in tests.
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
-// ExecRunner runs the gh binary at path.
 func ExecRunner(path string) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		out, err := exec.CommandContext(ctx, path, args...).Output()
@@ -32,15 +27,14 @@ func ExecRunner(path string) Runner {
 }
 
 type Poller struct {
-	Repos    []string // owner/name
+	Repos    []string
 	Interval time.Duration
-	Limit    int // most recent PRs per repo; older ones stay stored
+	Limit    int
 	Store    domain.PRStore
 	Run      Runner
 	Log      *slog.Logger
 }
 
-// Start polls at once, then every Interval, until ctx is cancelled.
 func (p *Poller) Start(ctx context.Context) {
 	tick := time.NewTicker(p.Interval)
 	defer tick.Stop()
@@ -68,8 +62,6 @@ type ghPR struct {
 	MergedAt    string `json:"mergedAt"`
 }
 
-// PollRepo reads the newest PRs and the most recently updated ones, so a PR
-// older than the newest Limit still updates when it changes.
 func (p *Poller) PollRepo(ctx context.Context, repo string) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -96,9 +88,6 @@ func (p *Poller) PollRepo(ctx context.Context, repo string) error {
 	return p.Store.UpsertPRs(repo, stack(repo, raw))
 }
 
-// stack converts gh output and marks stacked PRs: a PR whose base branch is
-// another PR's head branch sits on that PR. If several PRs share that head,
-// the newest wins.
 func stack(repo string, raw []ghPR) []domain.PullRequest {
 	headToPR := map[string]int{}
 	for _, r := range raw {

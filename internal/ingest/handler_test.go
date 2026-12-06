@@ -185,7 +185,7 @@ func TestQueueFullAnswers503(t *testing.T) {
 
 	post(t, h, "application/json", body, false)
 	<-rec.entered
-	post(t, h, "application/json", body, false) // fills the byte budget
+	post(t, h, "application/json", body, false)
 	rr := post(t, h, "application/json", body, false)
 	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" {
 		t.Fatalf("got %d (Retry-After %q), want 503 with Retry-After", rr.Code, rr.Header().Get("Retry-After"))
@@ -245,7 +245,6 @@ func TestJSONNaNStringAndMalformedSpan(t *testing.T) {
 	}
 }
 
-// R2-5: invalid UTF-8 in one string must not cost the batch.
 func TestProtobufInvalidUTF8IsRepaired(t *testing.T) {
 	start := uint64(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
 	mk := func(id byte, name string) *tracepb.Span {
@@ -259,7 +258,7 @@ func TestProtobufInvalidUTF8IsRepaired(t *testing.T) {
 	body, _ := proto.Marshal(req)
 	// proto.Marshal refuses invalid UTF-8, so swap it in at the same length.
 	body = bytes.ReplaceAll(body, []byte("ZZZZ"), []byte{0xff, 0xfe, 'a', 0xc3})
-	body = bytes.Replace(body, []byte("QQQQ"), []byte{0xed, 0xa0, 0x80, 'b'}, 1) // a surrogate, in an attribute
+	body = bytes.Replace(body, []byte("QQQQ"), []byte{0xed, 0xa0, 0x80, 'b'}, 1)
 	if proto.Unmarshal(body, &tracepb.TracesData{}) == nil {
 		t.Fatal("test body should be invalid UTF-8")
 	}
@@ -280,7 +279,6 @@ func TestProtobufInvalidUTF8IsRepaired(t *testing.T) {
 	}
 }
 
-// R2-3: the attribute cap is deterministic and keeps the attributes the UI reads.
 func TestAttrCapKeepsWorkAttrs(t *testing.T) {
 	for range 20 {
 		a := map[string]any{"work.feature": "home", "gen_ai.agent.name": "x", "vcs.change.id": "1", "zz.obs": 1}
@@ -297,7 +295,6 @@ func TestAttrCapKeepsWorkAttrs(t *testing.T) {
 	}
 }
 
-// R3-2: obs serve only ingests exports spooled for its own address.
 func TestEndpointMatcher(t *testing.T) {
 	loop := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4318}
 	any := &net.TCPAddr{IP: net.IPv4zero, Port: 4318}

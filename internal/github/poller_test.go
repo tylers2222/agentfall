@@ -25,7 +25,6 @@ const ghJSON = `[
  {"number":11,"title":"old","url":"u11","headRefName":"home","baseRefName":"master","state":"CLOSED","mergedAt":""}
 ]`
 
-// The sort:updated-desc page brings in an old PR the default page misses.
 const updatedJSON = `[
  {"number":3,"title":"old but updated","url":"u3","headRefName":"fix","baseRefName":"home-2","state":"OPEN","mergedAt":null},
  {"number":13,"title":"slice 2","url":"u13","headRefName":"home-2","baseRefName":"home","state":"OPEN","mergedAt":null}

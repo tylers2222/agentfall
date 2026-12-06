@@ -13,35 +13,30 @@ import (
 	"github.com/tylers2222/agentfall/internal/domain"
 )
 
-// Attributes this binary reads. Standard OpenTelemetry names are used where
-// they exist (GenAI and VCS semantic conventions); work.* fills the gaps for
-// grouping agent work into features and PRs. Every one is optional.
 const (
-	AttrFeature = "work.feature" // groups spans under one synthesized "Feature" row per trace
-	AttrTitle   = "work.title"   // names the whole trace; also the row's title when task.title is not set
-	AttrKind    = "work.kind"    // free-form: plan, slice, integrate, qa, ... ; "feature" marks an explicit feature row
-	AttrPR      = "work.pr"      // PR number, "owner/name#N" or a PR URL
-	AttrBranch  = "work.branch"  // branch, when vcs.ref.head.name is not set
+	AttrFeature = "work.feature"
+	AttrTitle   = "work.title"
+	AttrKind    = "work.kind"
+	AttrPR      = "work.pr"
+	AttrBranch  = "work.branch"
 
-	AttrVCSChange  = "vcs.change.id"       // standard alternative to work.pr
-	AttrVCSBranch  = "vcs.ref.head.name"   // standard alternative to work.branch
-	AttrVCSRepo    = "vcs.repository.name" // narrows PR lookup when several repos are polled
+	AttrVCSChange  = "vcs.change.id"
+	AttrVCSBranch  = "vcs.ref.head.name"
+	AttrVCSRepo    = "vcs.repository.name"
 	AttrVCSRepoURL = "vcs.repository.url.full"
 
-	AttrDetail  = "work.detail"  // one-line result shown on the row, e.g. "12 matches"
-	AttrAttempt = "work.attempt" // retry attempt number, 1-based; >1 shows a ×n chip
-	AttrCached  = "work.cached"  // true: the span returned without doing the work
+	AttrDetail  = "work.detail"
+	AttrAttempt = "work.attempt"
+	AttrCached  = "work.cached"
 )
 
-// viewOptions are the inputs that are not stored data.
 type viewOptions struct {
 	now        time.Time
-	staleAfter time.Duration // a running span with no write for this long is shown as stale
+	staleAfter time.Duration
 	prs        prIndex
-	known      map[string]bool // linked traces that are stored
+	known      map[string]bool
 }
 
-// traceView is the shape the frontend's <AgentTrace> component consumes.
 type traceView struct {
 	TraceID  string          `json:"traceId"`
 	RunID    string          `json:"runId"`
@@ -50,34 +45,29 @@ type traceView struct {
 	Model    string          `json:"model,omitempty"`
 	Service  string          `json:"service,omitempty"`
 	Start    time.Time       `json:"start"`
-	Duration float64         `json:"duration"`         // ms
-	IdleMs   float64         `json:"idleMs,omitempty"` // part of Duration when no task ran
-	Breaks   []breakView     `json:"breaks,omitempty"` // long idle stretches, drawn as narrow breaks
+	Duration float64         `json:"duration"`
+	IdleMs   float64         `json:"idleMs,omitempty"`
+	Breaks   []breakView     `json:"breaks,omitempty"`
 	Running  int             `json:"running"`
 	Errors   int             `json:"errors"`
 	Spans    []traceSpanView `json:"spans"`
 }
 
-// breakView is a long stretch with no task running, in ms from trace start.
 type breakView struct {
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
 }
 
-// linkView is a span link. Known reports whether the linked trace is stored,
-// so the UI only offers a link it can open.
 type linkView struct {
 	TraceID string `json:"traceId"`
 	SpanID  string `json:"spanId"`
 	Known   bool   `json:"known"`
 }
 
-// traceSpanView mirrors TraceSpan in web/src/components/ui/agent-trace.tsx,
-// plus fields the side panel shows.
 type traceSpanView struct {
 	ID       string  `json:"id"`
 	Label    string  `json:"label"`
-	Start    float64 `json:"start"` // ms from trace start
+	Start    float64 `json:"start"`
 	End      float64 `json:"end"`
 	Kind     string  `json:"kind"`
 	Status   string  `json:"status"`
@@ -86,29 +76,23 @@ type traceSpanView struct {
 	Tokens   int64   `json:"tokens,omitempty"`
 	Attempt  int64   `json:"attempt,omitempty"`
 
-	// Actor is who did the work: gen_ai.agent.name, else task.role, else
-	// the service. Title is the name without a leading "<actor> · " or
-	// "<kind> · ". Synthesized feature rows have no actor.
 	Actor    string     `json:"actor,omitempty"`
 	Title    string     `json:"title,omitempty"`
 	WorkKind string     `json:"workKind,omitempty"`
 	PR       *prBadge   `json:"pr,omitempty"`
 	Links    []linkView `json:"links,omitempty"`
 	Running  bool       `json:"running,omitempty"`
-	// Task marks a unit of assigned work (work.* / task.* attributes).
-	// Worker is its short worker chip, Steps the agent's own spans in it.
-	Task   bool       `json:"task,omitempty"`
-	Worker string     `json:"worker,omitempty"`
-	Steps  []stepView `json:"steps,omitempty"`
+	Task     bool       `json:"task,omitempty"`
+	Worker   string     `json:"worker,omitempty"`
+	Steps    []stepView `json:"steps,omitempty"`
 
-	// For the details panel. Synthesized feature rows have none of these.
 	StartTime     *time.Time     `json:"startTime,omitempty"`
 	StatusMessage string         `json:"statusMessage,omitempty"`
 	Service       string         `json:"service,omitempty"`
 	Attributes    map[string]any `json:"attributes,omitempty"`
 
-	feature string    // work.feature, for grouping
-	start   time.Time // absolute times, for sizing synthesized rows
+	feature string
+	start   time.Time
 	end     time.Time
 }
 
@@ -142,9 +126,6 @@ func buildTraceView(traceID string, spans []domain.Span, o viewOptions) traceVie
 		}
 		v.Spans = append(v.Spans, sv)
 	}
-	// Steps count toward the run's length, not toward its running/failed
-	// tallies: a failed tool call inside a task that recovered is not a
-	// failed run.
 	v.Spans = extractSteps(v.Spans)
 	var busy []domain.Interval
 	for _, sv := range v.Spans {
@@ -169,11 +150,6 @@ func buildTraceView(traceID string, spans []domain.Span, o viewOptions) traceVie
 	return v
 }
 
-// groupFeatures puts every work.feature group under one row. The row is the
-// group's span with work.kind=feature if there is one, otherwise a
-// synthesized span covering the group. The group's top spans (members with
-// no member ancestor) are re-parented under that row; every other span keeps
-// its own parent. A parent that is not in the trace counts as no parent.
 func groupFeatures(spans []traceSpanView, t0 time.Time) ([]traceSpanView, []string) {
 	index := make(map[string]int, len(spans))
 	for i, s := range spans {
@@ -181,7 +157,7 @@ func groupFeatures(spans []traceSpanView, t0 time.Time) ([]traceSpanView, []stri
 	}
 	for i := range spans {
 		if _, ok := index[spans[i].ParentID]; !ok {
-			spans[i].ParentID = "" // orphan: top level of the trace
+			spans[i].ParentID = ""
 		}
 	}
 
@@ -208,10 +184,9 @@ func groupFeatures(spans []traceSpanView, t0 time.Time) ([]traceSpanView, []stri
 			}
 		}
 		if explicit < 0 {
-			rootID = "work.feature:" + f // not hex, so it never collides with a real span id
+			rootID = "work.feature:" + f
 		}
 
-		// Tops: members that have no member ancestor (cycle-safe walk).
 		var tops []int
 		for _, i := range idx {
 			if i == explicit || hasAncestor(spans, index, i, f) {
@@ -222,7 +197,7 @@ func groupFeatures(spans []traceSpanView, t0 time.Time) ([]traceSpanView, []stri
 
 		if explicit >= 0 {
 			for _, i := range tops {
-				if !isAncestor(spans, index, i, explicit) { // never make the root its own descendant
+				if !isAncestor(spans, index, i, explicit) {
 					spans[i].ParentID = rootID
 				}
 			}
@@ -255,7 +230,7 @@ func groupFeatures(spans []traceSpanView, t0 time.Time) ([]traceSpanView, []stri
 			spans[i].ParentID = rootID
 		}
 		if shared {
-			root.ParentID = parent // all tops came from one span: keep the feature under it
+			root.ParentID = parent
 		}
 		root.Start, root.End = ms(root.start.Sub(t0)), ms(root.end.Sub(t0))
 		root.Running = running > 0
@@ -271,7 +246,6 @@ func groupFeatures(spans []traceSpanView, t0 time.Time) ([]traceSpanView, []stri
 	return append(synthesized, spans...), features
 }
 
-// hasAncestor reports whether span i has an ancestor in feature f.
 func hasAncestor(spans []traceSpanView, index map[string]int, i int, f string) bool {
 	seen := map[int]bool{i: true}
 	for p, ok := index[spans[i].ParentID]; ok && !seen[p]; p, ok = index[spans[p].ParentID] {
@@ -283,7 +257,6 @@ func hasAncestor(spans []traceSpanView, index map[string]int, i int, f string) b
 	return false
 }
 
-// isAncestor reports whether span a is an ancestor of span d.
 func isAncestor(spans []traceSpanView, index map[string]int, a, d int) bool {
 	seen := map[int]bool{d: true}
 	for p, ok := index[spans[d].ParentID]; ok && !seen[p]; p, ok = index[spans[p].ParentID] {
@@ -313,8 +286,6 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
-// traceTitle is the first work.title in the trace, else its features, else its
-// root span's title. ListTraces (internal/store) follows the same rule.
 func traceTitle(features []string, sorted []domain.Span) string {
 	var titled domain.Span
 	for _, s := range sorted {
@@ -382,8 +353,6 @@ func spanView(s domain.Span, t0 time.Time, o viewOptions) traceSpanView {
 	}
 	sv.PR = o.prs.find(a)
 
-	// Timing: a running span grows to now, until it goes stale: no write for
-	// three heartbeats, or for -stale-after when the producer sends none.
 	end, state := s.End, ""
 	staleAfter := domain.StaleAfter(s, o.staleAfter)
 	switch {
@@ -403,7 +372,6 @@ func spanView(s domain.Span, t0 time.Time, o viewOptions) traceSpanView {
 	}
 	sv.End, sv.end = ms(end.Sub(t0)), end
 
-	// Detail: the PR badge, then the most useful state.
 	var parts []string
 	if sv.PR != nil {
 		badge := "PR #" + strconv.Itoa(sv.PR.Number)
@@ -424,8 +392,6 @@ func spanView(s domain.Span, t0 time.Time, o viewOptions) traceSpanView {
 	return sv
 }
 
-// kindAndLabel picks the component kind (icon and colour) and the row label.
-// GenAI conventions win; work.kind is the fallback and prefixes the label.
 func kindAndLabel(s domain.Span) (kind, label string) {
 	a := s.Attributes
 	label = s.Name
@@ -446,7 +412,6 @@ func kindAndLabel(s domain.Span) (kind, label string) {
 	if kind == "" {
 		kind = workKind(wk)
 	}
-	// Prefix the kind unless the name already says it ("slice 1", "integrate").
 	if wk != "" && wk != "feature" && label != wk && !strings.HasPrefix(label, wk+" ") {
 		label = wk + " · " + label
 	}
@@ -456,15 +421,10 @@ func kindAndLabel(s domain.Span) (kind, label string) {
 	return kind, label
 }
 
-// spanActor resolves who did the work behind a span.
 func spanActor(s domain.Span) string {
 	return firstNonEmpty(attrText(s.Attributes, "gen_ai.agent.name"), attrText(s.Attributes, "task.role"), strings.TrimSpace(s.Service))
 }
 
-// spanTitle is the span's name for people: task.title or work.title when
-// set, else the name. Generic GenAI names fall back to
-// the tool or agent name, and leading "<actor> · " / "<kind> · " /
-// "<operation> " prefixes are dropped, since the row shows those separately.
 func spanTitle(s domain.Span, actor string) string {
 	a := s.Attributes
 	op := attrText(a, "gen_ai.operation.name")
@@ -492,7 +452,6 @@ func spanTitle(s domain.Span, actor string) string {
 	return firstNonEmpty(t, s.SpanID)
 }
 
-// workKind maps work.kind to an icon. Unknown values are agents.
 func workKind(wk string) string {
 	switch wk {
 	case "plan":
@@ -507,8 +466,6 @@ func workKind(wk string) string {
 	return "agent"
 }
 
-// prIndex finds the polled PR for a span by work.pr / vcs.change.id, or by
-// branch when the span names one.
 type prIndex struct {
 	byNumber map[int][]domain.PullRequest
 	byBranch map[string][]domain.PullRequest
@@ -537,8 +494,6 @@ func (x prIndex) find(a map[string]any) *prBadge {
 		if p, ok := pick(x.byNumber[num], repo); ok {
 			return badge(p)
 		}
-		// Not polled (or polling is off): still show the badge. The link is
-		// built from the parsed repo and number, never taken from the attribute.
 		b := &prBadge{Number: num}
 		if repo != "" {
 			b.URL = "https://github.com/" + repo + "/pull/" + strconv.Itoa(num)
@@ -572,8 +527,6 @@ func parsePRRef(ref string) (num int, repo string, ok bool) {
 	return 0, "", false
 }
 
-// pick returns the PR in repo, or the newest candidate when the repo is
-// unknown. A number shared by several repos without a repo hint is ambiguous.
 func pick(cands []domain.PullRequest, repo string) (domain.PullRequest, bool) {
 	if repo != "" {
 		for _, p := range cands {
@@ -606,7 +559,6 @@ func badge(p domain.PullRequest) *prBadge {
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
-// repoName reads owner/name from vcs.repository.name or the repository URL.
 func repoName(a map[string]any) string {
 	if n := attrText(a, AttrVCSRepo); repoRe.MatchString(n) {
 		return n
@@ -619,8 +571,6 @@ func repoName(a map[string]any) string {
 	return ""
 }
 
-// attrText reads any scalar attribute as text, so an int where a string was
-// expected (or the reverse) still works. Lists and maps read as "".
 func attrText(a map[string]any, key string) string {
 	switch x := a[key].(type) {
 	case string:
@@ -642,7 +592,7 @@ func attrInt(a map[string]any, key string) int64 {
 	switch x := a[key].(type) {
 	case int64:
 		return x
-	case float64: // attributes read back from SQLite JSON
+	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			return 0
 		}

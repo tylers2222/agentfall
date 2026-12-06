@@ -1,4 +1,3 @@
-// Package httpapi exposes the domain over HTTP and serves the embedded frontend.
 package httpapi
 
 import (
@@ -16,10 +15,8 @@ import (
 
 type Options struct {
 	StaleAfter time.Duration
-	// Token, when set, is required for everything but /api/health: as a
-	// Bearer token, an X-Agentfall-Token header, or ?token= (which sets a cookie).
-	Token string
-	Now   func() time.Time // for tests; defaults to time.Now
+	Token      string
+	Now        func() time.Time
 }
 
 type Server struct {
@@ -48,13 +45,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/traces", s.listTraces)
 	mux.HandleFunc("GET /api/traces/{id}", s.getTrace)
 	mux.HandleFunc("GET /api/prs", s.listPRs)
-	mux.HandleFunc("/api/", apiFallback)  // unknown API paths
-	mux.Handle("/", spaHandler(s.assets)) // GET/HEAD only; anything else is 405
+	mux.HandleFunc("/api/", apiFallback)
+	mux.Handle("/", spaHandler(s.assets))
 	return s.auth(mux)
 }
 
-// apiFallback answers what no API route matched: 405 for a method this port
-// never accepts, 404 for an unknown read.
 func apiFallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -88,7 +83,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			qs := u.Query()
 			qs.Del("token")
 			u.RawQuery = qs.Encode()
-			http.Redirect(w, r, u.RequestURI(), http.StatusSeeOther) // drop the token from the address bar
+			http.Redirect(w, r, u.RequestURI(), http.StatusSeeOther)
 			return
 		}
 		bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -112,9 +107,6 @@ func (s *Server) systemInfo(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.system.Info())
 }
 
-// Trace list paging: ?limit=N (default 100, at most 1000) and
-// ?before=<cursor>, where the cursor is the X-Next-Cursor header of the
-// previous page. The body stays a plain array.
 const (
 	defaultListLimit = 100
 	maxListLimit     = 1000
@@ -182,13 +174,10 @@ func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, buildTraceView(id, spans, o))
 }
 
-// traceLookup is implemented by stores that can say which traces exist.
 type traceLookup interface {
 	HasTraces(ids []string) (map[string]bool, error)
 }
 
-// linkedTraces reports which traces that spans link to are stored, so the
-// details panel can make those links clickable. Errors just mean no links.
 func (s *Server) linkedTraces(self string, spans []domain.Span) map[string]bool {
 	lookup, ok := s.spans.(traceLookup)
 	if !ok {

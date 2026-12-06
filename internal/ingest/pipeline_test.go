@@ -9,18 +9,16 @@ import (
 	"github.com/tylers2222/agentfall/internal/domain"
 )
 
-// recorder is a SpanWriter that records what it was given and can be made to
-// block, to simulate slow storage.
 type recorder struct {
 	mu      sync.Mutex
 	spans   []domain.Span
-	entered chan struct{} // receives once per Append call, if non-nil
-	release chan struct{} // Append waits on this, if non-nil
+	entered chan struct{}
+	release chan struct{}
 }
 
 func (r *recorder) Append(spans []domain.Span) error {
 	if r.entered != nil {
-		select { // signal, but never block once nobody is listening
+		select {
 		case r.entered <- struct{}{}:
 		default:
 		}
@@ -56,7 +54,6 @@ func TestCloseDrainsQueuedSpans(t *testing.T) {
 	}
 }
 
-// The queue is bounded by bytes, not by request count.
 func TestQueueIsBoundedByBytes(t *testing.T) {
 	rec := &recorder{entered: make(chan struct{}, 10), release: make(chan struct{})}
 	p := New(rec, Options{QueueBytes: 100, MaxBatch: 1, FlushInterval: time.Hour})
@@ -64,15 +61,15 @@ func TestQueueIsBoundedByBytes(t *testing.T) {
 	if err := p.Submit(batch(1), 60); err != nil {
 		t.Fatal(err)
 	}
-	<-rec.entered // writer took it and is now stuck inside Append
+	<-rec.entered
 
-	if err := p.Submit(batch(1), 60); err != nil { // queue empty: always fits
+	if err := p.Submit(batch(1), 60); err != nil {
 		t.Fatalf("second submit: %v", err)
 	}
-	if err := p.Submit(batch(1), 50); !errors.Is(err, ErrQueueFull) { // 60 + 50 > 100
+	if err := p.Submit(batch(1), 50); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("third submit: got %v, want ErrQueueFull", err)
 	}
-	for range 30 { // many tiny requests still fit in the remaining 40 bytes
+	for range 30 {
 		if err := p.Submit(batch(1), 1); err != nil {
 			t.Fatalf("tiny submit: %v", err)
 		}
@@ -91,7 +88,7 @@ func TestSubmitAfterCloseIsRejected(t *testing.T) {
 	if err := p.Submit(batch(1), 1); !errors.Is(err, ErrClosed) {
 		t.Fatalf("got %v, want ErrClosed", err)
 	}
-	p.Close() // idempotent
+	p.Close()
 }
 
 func TestPartialBatchFlushesOnInterval(t *testing.T) {

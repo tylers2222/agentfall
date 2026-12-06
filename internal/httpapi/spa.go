@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-// spaHandler serves static files from assets, falling back to index.html so
-// client-side routes resolve.
 func spaHandler(assets fs.FS) http.Handler {
 	files := http.FileServerFS(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

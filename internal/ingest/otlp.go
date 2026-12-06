@@ -20,8 +20,6 @@ import (
 	"github.com/tylers2222/agentfall/internal/domain"
 )
 
-// decodeProtobuf decodes an OTLP/HTTP binary export request.
-//
 // ExportTraceServiceRequest and TracesData share one wire format (field 1,
 // repeated ResourceSpans), so decoding into TracesData avoids importing the
 // collector package and, with it, gRPC.
@@ -125,7 +123,6 @@ type jsonRequest struct {
 			Attributes []jsonKV `json:"attributes"`
 		} `json:"resource"`
 		ScopeSpans []struct {
-			// Raw, so one malformed span is rejected on its own.
 			Spans []json.RawMessage `json:"spans"`
 		} `json:"scopeSpans"`
 	} `json:"resourceSpans"`
@@ -167,7 +164,6 @@ type jsonValue struct {
 	} `json:"kvlistValue"`
 }
 
-// flexUint64 accepts a JSON number or a decimal string.
 type flexUint64 uint64
 
 func (f *flexUint64) UnmarshalJSON(b []byte) error {
@@ -176,7 +172,7 @@ func (f *flexUint64) UnmarshalJSON(b []byte) error {
 		*f = 0
 		return nil
 	}
-	n, err := strconv.ParseInt(s, 10, 64) // intValue may be negative
+	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		u, uerr := strconv.ParseUint(s, 10, 64)
 		if uerr != nil {
@@ -224,7 +220,6 @@ func (f *flexStatus) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// decodeJSON decodes an OTLP/HTTP JSON export request.
 func decodeJSON(body []byte) ([]domain.Span, error) {
 	var req jsonRequest
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -238,7 +233,6 @@ func decodeJSON(body []byte) ([]domain.Span, error) {
 			for _, raw := range ss.Spans {
 				var s jsonSpan
 				if err := json.Unmarshal(raw, &s); err != nil {
-					// No ids: sanitize rejects it and counts it in partial_success.
 					out = append(out, domain.Span{Name: malformedPrefix + err.Error()})
 					continue
 				}
@@ -330,8 +324,6 @@ func serviceName(resource map[string]any) string {
 	return s
 }
 
-// unixNano converts an OTLP timestamp. 0 means "not set", which for an end
-// time means the span is still running.
 func unixNano(n uint64) time.Time {
 	if n == 0 || n > math.MaxInt64 {
 		return time.Time{}
@@ -339,9 +331,6 @@ func unixNano(n uint64) time.Time {
 	return time.Unix(0, int64(n)).UTC()
 }
 
-// fixUTF8 rewrites a protobuf message so every string field (at any depth)
-// is valid UTF-8, replacing bad bytes with U+FFFD. Everything else is copied
-// unchanged. md describes the message in b.
 func fixUTF8(b []byte, md protoreflect.MessageDescriptor, depth int) ([]byte, error) {
 	if depth > 64 {
 		return nil, errors.New("message nested too deeply")

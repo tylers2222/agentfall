@@ -28,7 +28,6 @@ import (
 	"github.com/tylers2222/agentfall/web"
 )
 
-// version is set at build time via -ldflags "-X main.version=...".
 var version = "dev"
 
 type config struct {
@@ -45,7 +44,6 @@ type config struct {
 	prLimit          int
 }
 
-// dayDuration is a duration flag that also accepts days, e.g. "30d".
 type dayDuration time.Duration
 
 func (d *dayDuration) String() string { return time.Duration(*d).String() }
@@ -76,7 +74,6 @@ runs. Give --older-than, --trace, or both.
 Flags:
 `
 
-// prune deletes traces by age or by id. It returns the exit code.
 func prune(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("agentfall prune", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -98,7 +95,7 @@ func prune(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if _, err := os.Stat(*dbPath); err != nil {
-		fmt.Fprintf(stderr, "agentfall prune: %v\n", err) // don't create an empty database
+		fmt.Fprintf(stderr, "agentfall prune: %v\n", err)
 		return 1
 	}
 	db, err := store.OpenSQLite(*dbPath)
@@ -202,9 +199,6 @@ and "obs -- <command>" both work.
 
 func main() {
 	args := os.Args[1:]
-	// Called as "obs" (a symlink), the binary is the run command: "obs run
-	// ...", "obs prune ..." and "obs serve" still work, and "obs <flags> --
-	// <command>" means "agentfall run".
 	asObs := filepath.Base(os.Args[0]) == "obs"
 	if len(args) > 0 {
 		switch args[0] {
@@ -221,7 +215,7 @@ func main() {
 		}
 	}
 	if asObs {
-		if len(args) == 0 { // "obs" alone: no implicit server
+		if len(args) == 0 {
 			fmt.Fprint(os.Stderr, topUsage)
 			os.Exit(2)
 		}
@@ -271,8 +265,6 @@ func run(logger *slog.Logger, c config) error {
 			logger.Error("store write", "batch", n, "err", err)
 		},
 	})
-	// Bind both ports before serving so a port conflict fails at startup, and
-	// so the real port is known when the OS picked it.
 	uiLn, err := net.Listen("tcp", c.uiAddr)
 	if err != nil {
 		return err
@@ -301,7 +293,6 @@ func run(logger *slog.Logger, c config) error {
 			stop()
 		}
 	}
-	// Retention must not delete a live span before the UI calls it stale.
 	if c.retain > 0 && time.Duration(c.retain) < c.staleAfter {
 		logger.Warn("-retain is shorter than -stale-after; using -stale-after", "retain", c.retain.String(), "stale_after", c.staleAfter)
 		c.retain = dayDuration(c.staleAfter)
@@ -328,8 +319,6 @@ func run(logger *slog.Logger, c config) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Order matters: stop taking exports and let in-flight handlers finish,
-	// then drain the queue into the store, then stop the poller and reads.
 	if err := otlpSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("otlp shutdown", "err", err)
 	}
@@ -341,7 +330,6 @@ func run(logger *slog.Logger, c config) error {
 	return nil
 }
 
-// retainLoop deletes traces older than retain at start and then hourly.
 func retainLoop(ctx context.Context, db *store.SQLite, retain time.Duration, logger *slog.Logger) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()

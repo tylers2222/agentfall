@@ -1,4 +1,3 @@
-// Package store persists spans and pull requests in SQLite.
 package store
 
 import (
@@ -13,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // pure Go driver, so the binary cross-compiles without cgo
+	_ "modernc.org/sqlite"
 
 	"github.com/tylers2222/agentfall/internal/domain"
 )
@@ -91,9 +90,6 @@ func OpenSQLite(path string) (*SQLite, error) {
 	return &SQLite{w: w, r: r, now: time.Now}, nil
 }
 
-// migrate brings an older database up to the current schema. Version 1 keyed
-// PRs by number alone and stored task links; PRs are a cache of the
-// GitHub poll, so the table is dropped and refilled on the next poll.
 func migrate(db *sql.DB) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -110,14 +106,6 @@ func (s *SQLite) Close() error {
 	return errors.Join(s.r.Close(), s.w.Close())
 }
 
-// Append upserts spans. Same trace and span id with the same start time is
-// the same run: an ended copy replaces a running one, never the reverse, and
-// a running copy replaces a running one (a heartbeat). A copy with a later
-// start is a new run of that span id and replaces whatever is stored; one
-// with an earlier start is a late copy of an old run and is ignored.
-//
-// A span that cannot be stored is skipped, not the batch; Append reports how
-// many were skipped after committing the rest.
 func (s *SQLite) Append(spans []domain.Span) error {
 	tx, err := s.w.Begin()
 	if err != nil {
@@ -189,7 +177,6 @@ func (s *SQLite) appendOne(stmt *sql.Stmt, sp domain.Span, now int64) error {
 	return err
 }
 
-// ListTraces summarises traces in SQL, without decoding span attributes in Go.
 func (s *SQLite) ListTraces(q domain.TraceQuery, now time.Time, staleAfter time.Duration) ([]domain.TraceSummary, error) {
 	var beforeNs int64
 	var beforeID string
@@ -296,7 +283,6 @@ func (s *SQLite) ListTraces(q domain.TraceQuery, now time.Time, staleAfter time.
 	return out, rows.Err()
 }
 
-// HasTraces reports which of ids have at least one stored span.
 func (s *SQLite) HasTraces(ids []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	if len(ids) == 0 {
@@ -318,8 +304,6 @@ func (s *SQLite) HasTraces(ids []string) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// DeleteTraces removes the traces with these ids, and returns how many
-// traces and spans it removed.
 func (s *SQLite) DeleteTraces(ids []string) (traces, spans int64, err error) {
 	if len(ids) == 0 {
 		return 0, 0, nil
@@ -337,7 +321,6 @@ func (s *SQLite) DeleteTraces(ids []string) (traces, spans int64, err error) {
 	return traces, spans, err
 }
 
-// TraceIDsBefore lists traces whose last write is older than cutoff.
 func (s *SQLite) TraceIDsBefore(cutoff time.Time) ([]string, error) {
 	return s.ids(`SELECT trace_id FROM spans GROUP BY trace_id HAVING max(received_ns) < ?`, cutoff.UnixNano())
 }
@@ -359,13 +342,10 @@ func (s *SQLite) ids(query string, args ...any) ([]string, error) {
 	return out, rows.Err()
 }
 
-// TraceIDsWithPrefix lists stored trace ids that start with prefix (hex).
 func (s *SQLite) TraceIDsWithPrefix(prefix string) ([]string, error) {
 	return s.ids(`SELECT DISTINCT trace_id FROM spans WHERE substr(trace_id, 1, length(?)) = ?`, prefix, prefix)
 }
 
-// stripActorPrefix drops a leading "<actor> · " from a title, since the UI
-// shows the actor as a colored dot.
 func stripActorPrefix(title string, actors []string) string {
 	head, rest, ok := strings.Cut(title, " · ")
 	if !ok || strings.TrimSpace(rest) == "" {
@@ -379,8 +359,6 @@ func stripActorPrefix(title string, actors []string) string {
 	return title
 }
 
-// DeleteBefore removes every trace whose last write is older than cutoff, and
-// returns how many traces it removed.
 func (s *SQLite) DeleteBefore(cutoff time.Time) (int64, error) {
 	res, err := s.w.Exec(`
 		WITH old AS (SELECT trace_id FROM spans GROUP BY trace_id HAVING max(received_ns) < ?)

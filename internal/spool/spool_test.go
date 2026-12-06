@@ -19,8 +19,6 @@ func sizeOf(t *testing.T, dir string) (total int64, names []string) {
 	return total, names
 }
 
-// R2-6: the byte cap counts .json, .bad and temp files, prunes .bad first,
-// then the oldest exports, and removes stale temp files.
 func TestWritePrunesToByteCap(t *testing.T) {
 	dir := t.TempDir()
 	body := []byte(strings.Repeat("x", 100))
@@ -55,7 +53,7 @@ func TestWritePrunesToByteCap(t *testing.T) {
 		}
 	}
 	files := Files(dir)
-	if len(files) != 900/(100+len(header+"http://c/v1/traces\n")) || files[len(files)-1] != last { // what fits beside the 100-byte live temp file
+	if len(files) != 900/(100+len(header+"http://c/v1/traces\n")) || files[len(files)-1] != last {
 		t.Fatalf("kept %d exports, newest %v", len(files), files)
 	}
 	if _, err := os.Stat(fresh); err != nil {
@@ -66,7 +64,6 @@ func TestWritePrunesToByteCap(t *testing.T) {
 	}
 }
 
-// Files spooled by earlier versions (header "#obs-spool") still read.
 func TestReadsOldHeader(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x.json")
 	if err := os.WriteFile(p, []byte("#obs-spool endpoint=http://h:4318/v1/traces\n{}"), 0o600); err != nil {

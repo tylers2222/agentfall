@@ -23,8 +23,6 @@ import (
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// ingestFile posts an OTLP/JSON file (one request, or one per line for
-// .jsonl) through the real ingest handler and pipeline into fresh SQLite.
 func ingestFile(t *testing.T, path string) *store.SQLite {
 	t.Helper()
 	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "o.db"))
@@ -85,7 +83,6 @@ func byLabel(v traceView) map[string]traceSpanView {
 	return m
 }
 
-// A generic OTel GenAI trace: no work.feature, so no synthesized rows.
 func TestGenAITrace(t *testing.T) {
 	db := ingestFile(t, "../../testdata/agent-run.otlp.json")
 	v := view(t, db, "4bf92f3577b34da6a3ce929d0e0e4736", time.Now())
@@ -132,9 +129,6 @@ func TestWorkFeatureGrouping(t *testing.T) {
 	v := view(t, db, traceID, time.Now())
 	m := byLabel(v)
 
-	// 7 stored spans (plan's two posts upserted) + 2 synthesized feature rows,
-	// less the run_tests tool call, which is a step of slice 1 (its failure
-	// is the step's, not the run's).
 	if len(v.Spans) != 8 || v.Title != "Features home, invites" || v.Running != 1 || v.Errors != 0 {
 		t.Fatalf("header: spans=%d title=%q running=%d errors=%d", len(v.Spans), v.Title, v.Running, v.Errors)
 	}
@@ -148,15 +142,12 @@ func TestWorkFeatureGrouping(t *testing.T) {
 	if home.Detail != "4 spans · 1 running" || home.Status != "running" {
 		t.Errorf("home detail: %q %q", home.Detail, home.Status)
 	}
-	// Orphans (parent never arrived) and tops go under the feature row; members
-	// nested under members, and non-members, keep their real parents.
 	if plan.ParentID != home.ID || s2.ParentID != home.ID {
 		t.Errorf("tops: plan→%q slice2→%q", plan.ParentID, s2.ParentID)
 	}
 	if s1.ParentID != plan.ID || integ.ParentID != s2.ID {
 		t.Errorf("nesting: s1→%q integrate→%q", s1.ParentID, integ.ParentID)
 	}
-	// PR links: "owner/name#N", an int work.pr, and a branch.
 	if s1.PR == nil || s1.PR.Number != 12 || s1.PR.URL != "https://github.com/o/app/pull/12" || s1.Detail != "PR #12" {
 		t.Errorf("slice 1 PR: %+v %q", s1.PR, s1.Detail)
 	}
@@ -169,7 +160,6 @@ func TestWorkFeatureGrouping(t *testing.T) {
 	if plan.Kind != "model" || s1.Kind != "tool" || plan.End != 60000 || plan.Status != "ok" {
 		t.Errorf("plan %+v / slice %+v", plan, s1)
 	}
-	// Unknown work.kind still renders; a bare span renders at the top level.
 	if w := m["weird-kind · invite flow"]; w.Kind != "agent" || w.ParentID != invites.ID || invites.Detail != "1 span" {
 		t.Errorf("weird kind: %+v, invites %+v", w, invites)
 	}
@@ -180,7 +170,6 @@ func TestWorkFeatureGrouping(t *testing.T) {
 		t.Errorf("slice 1 steps: %+v", s1.Steps)
 	}
 
-	// Later, with no end post, integrate is stale and the feature row is not running.
 	later := byLabel(view(t, db, traceID, time.Now().Add(3*time.Hour)))
 	if i := later["integrate"]; i.Running || i.Status != "error" || i.Detail != "PR #14 on #13 · stale: no update for 2h0m0s" {
 		t.Errorf("stale: %+v", i)
@@ -190,12 +179,10 @@ func TestWorkFeatureGrouping(t *testing.T) {
 	}
 }
 
-// Spans with attributes this binary has never heard of (here: another system's own
-// task.* attributes and hashed ids) all render, nested only by parentSpanId.
 func TestForeignAttributesRenderUngrouped(t *testing.T) {
 	db := ingestFile(t, "../../testdata/foreign-attrs.otlp.jsonl")
 	v := view(t, db, "23b854996c82528b14e6ad9b5c0d2d5b", time.Now())
-	if len(v.Spans) != 4 || len(v.Features) != 0 || v.Title != "Plan the home feature" { // "ops · " is the actor, shown as a dot
+	if len(v.Spans) != 4 || len(v.Features) != 0 || v.Title != "Plan the home feature" {
 		t.Fatalf("spans=%d features=%v title=%q", len(v.Spans), v.Features, v.Title)
 	}
 	ids := map[string]bool{}
@@ -225,10 +212,8 @@ func TestExplicitFeatureRowCyclesAndOddAttributes(t *testing.T) {
 		span("root", "", map[string]any{AttrFeature: "x", AttrKind: "feature"}),
 		span("a", "gone", map[string]any{AttrFeature: "x", AttrKind: "slice"}),
 		span("b", "root", map[string]any{AttrFeature: "x"}),
-		// A parent cycle, inside a feature.
 		span("c1", "c2", map[string]any{AttrFeature: "y"}),
 		span("c2", "c1", map[string]any{AttrFeature: "y"}),
-		// Odd attribute types: feature as an int, pr unparseable, kind a list.
 		span("odd", "", map[string]any{AttrFeature: int64(7), AttrPR: "not a pr", AttrKind: []any{"x"}, AttrVCSBranch: 3.5}),
 		span("nil", "", nil),
 	}
@@ -261,14 +246,14 @@ func TestPRRefs(t *testing.T) {
 	})
 	cases := []struct {
 		attrs map[string]any
-		want  string // "" = no badge, else the badge URL
+		want  string
 	}{
 		{map[string]any{AttrPR: "o/b#5"}, "https://github.com/o/b/pull/5"},
 		{map[string]any{AttrPR: "https://github.com/o/a/pull/5"}, "https://github.com/o/a/pull/5"},
 		{map[string]any{AttrVCSChange: "5", AttrVCSRepo: "o/a"}, "https://github.com/o/a/pull/5"},
 		{map[string]any{AttrPR: "#5", AttrVCSRepoURL: "https://github.com/o/b.git"}, "https://github.com/o/b/pull/5"},
-		{map[string]any{AttrPR: "5"}, "-"},                                 // ambiguous: badge, no link
-		{map[string]any{AttrPR: "o/c#9"}, "https://github.com/o/c/pull/9"}, // not polled: built URL
+		{map[string]any{AttrPR: "5"}, "-"},
+		{map[string]any{AttrPR: "o/c#9"}, "https://github.com/o/c/pull/9"},
 		{map[string]any{AttrPR: "nope"}, ""},
 	}
 	for _, c := range cases {
@@ -316,8 +301,6 @@ func TestListTracesAPI(t *testing.T) {
 	}
 }
 
-// The UI port only serves reads: an OTLP post sent to it by mistake must
-// not look accepted.
 func TestUIPortMethods(t *testing.T) {
 	db := ingestFile(t, "../../testdata/agent-run.otlp.json")
 	h := newServer(t, db, "")
@@ -369,13 +352,12 @@ func TestUIToken(t *testing.T) {
 	}
 }
 
-// PR links are always built from a parsed repo and number.
 func TestPRLinksAreBuiltNotCopied(t *testing.T) {
 	prs := newPRIndex([]domain.PullRequest{{Repo: "o/a", Number: 5, URL: "javascript:alert(1)"}})
 	cases := []struct {
 		ref, want string
 	}{
-		{"o/a#5", "https://github.com/o/a/pull/5"}, // polled, even with a hostile stored URL
+		{"o/a#5", "https://github.com/o/a/pull/5"},
 		{"https://github.com/o/b/pull/7?x=\"><script>", "https://github.com/o/b/pull/7"},
 		{"javascript:alert(1)", ""},
 		{"https://evil.example/o/b/pull/7", ""},
@@ -399,21 +381,20 @@ func TestHeartbeatStaleness(t *testing.T) {
 		Attributes: map[string]any{domain.AttrHeartbeat: float64(60)}}
 	o := viewOptions{staleAfter: 2 * time.Hour, prs: newPRIndex(nil)}
 
-	o.now = t0.Add(3 * time.Minute) // last beat 2 min ago: alive
+	o.now = t0.Add(3 * time.Minute)
 	if v := buildTraceView("t", []domain.Span{s}, o); v.Spans[0].Status != "running" || v.Running != 1 {
 		t.Errorf("alive: %+v", v.Spans[0])
 	}
-	o.now = t0.Add(5 * time.Minute) // 4 min since the last beat: 3 missed
+	o.now = t0.Add(5 * time.Minute)
 	if v := buildTraceView("t", []domain.Span{s}, o); v.Spans[0].Status != "error" || v.Spans[0].Detail != "stale: no update for 3m0s" {
 		t.Errorf("stale: %+v", v.Spans[0])
 	}
-	delete(s.Attributes, domain.AttrHeartbeat) // no heartbeat: the server's -stale-after applies
+	delete(s.Attributes, domain.AttrHeartbeat)
 	if v := buildTraceView("t", []domain.Span{s}, o); v.Spans[0].Status != "running" {
 		t.Errorf("no heartbeat: %+v", v.Spans[0])
 	}
 }
 
-// R3-4: the trace list pages with ?limit and ?before (X-Next-Cursor).
 func TestListTracesPaging(t *testing.T) {
 	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "p.db"))
 	if err != nil {
@@ -456,8 +437,6 @@ func TestListTracesPaging(t *testing.T) {
 	}
 }
 
-// The details panel gets the raw attributes, the status message, the absolute
-// start, and links marked known when the linked trace is stored.
 func TestSpanDetailsForPanel(t *testing.T) {
 	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "d.db"))
 	if err != nil {
@@ -521,8 +500,6 @@ func TestActorAndTitle(t *testing.T) {
 	}
 }
 
-// Claude Code's spans under a task fold into the task's steps; a sub-task
-// stays a row. Containers and tool parts are folded away.
 func TestStepsFoldIntoTask(t *testing.T) {
 	at := func(ms int) time.Time { return time.Unix(1_796_000_000, 0).Add(time.Duration(ms) * time.Millisecond) }
 	sp := func(id, parent, name, svc string, from, to int, a map[string]any) domain.Span {
@@ -571,10 +548,6 @@ func TestWorkerLabel(t *testing.T) {
 	}
 }
 
-// Claude Code sends a span only when it ends, so while a task runs its steps
-// arrive before their parent (the open agent turn). work.task.span_id puts
-// them on the task; without it they go to one "Unattached steps" row. When
-// the parent arrives, it decides. Steps are never actors or summary rows.
 func TestOrphanStepsAttachByTaskSpanID(t *testing.T) {
 	at := func(ms int) time.Time { return time.Unix(1_796_000_000, 0).Add(time.Duration(ms) * time.Millisecond) }
 	sp := func(id, parent, name, svc string, from, to int, a map[string]any) domain.Span {
@@ -586,7 +559,6 @@ func TestOrphanStepsAttachByTaskSpanID(t *testing.T) {
 	}
 	claude := func(extra map[string]any) map[string]any {
 		a := map[string]any{"span.type": "tool", "tool_name": "Bash", "full_command": "npm test",
-			// Copied from the resource by ingest:
 			"task.id": "T-1", "gen_ai.agent.name": "eng", "worker.id": "eng-1"}
 		for k, v := range extra {
 			a[k] = v
@@ -606,7 +578,6 @@ func TestOrphanStepsAttachByTaskSpanID(t *testing.T) {
 	for _, s := range v.Spans {
 		rows[s.ID] = s
 	}
-	// Feature row, task, unattached row: no step is a row.
 	if len(v.Spans) != 3 || v.Running != 1 || v.Errors != 0 {
 		t.Fatalf("rows %d running %d errors %d: %+v", len(v.Spans), v.Running, v.Errors, v.Spans)
 	}
@@ -620,7 +591,6 @@ func TestOrphanStepsAttachByTaskSpanID(t *testing.T) {
 		t.Fatalf("unattached: %+v", u)
 	}
 
-	// The turn arrives (the run ended): steps follow their real parent.
 	turn := sp("turn", "task", "claude_code.interaction", "claude-code", 90, 400, map[string]any{"span.type": "interaction", AttrTaskSpanID: "task"})
 	v = buildTraceView("t", append(spans, turn), viewOptions{now: at(1000), staleAfter: time.Hour})
 	for _, s := range v.Spans {
@@ -630,8 +600,6 @@ func TestOrphanStepsAttachByTaskSpanID(t *testing.T) {
 	}
 }
 
-// The trace list and the trace view agree on the name (the first work.title)
-// and on idle time. Steps and feature rows are not tasks, so neither fills a gap.
 func TestTraceTitleAndIdleBreaks(t *testing.T) {
 	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "o.db"))
 	if err != nil {

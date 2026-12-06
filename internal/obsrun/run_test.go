@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// collector records every exported span.
 type collector struct {
 	mu    sync.Mutex
 	spans []map[string]any
@@ -74,7 +73,6 @@ func attrs(s map[string]any) map[string]string {
 	return out
 }
 
-// testEnv isolates the spool and keeps retries short.
 func testEnv(t *testing.T, endpoint string, extra ...string) []string {
 	return append([]string{"PATH=" + os.Getenv("PATH"), "OTEL_EXPORTER_OTLP_ENDPOINT=" + endpoint,
 		"AGENTFALL_SPOOL_DIR=" + t.TempDir(), "AGENTFALL_RETRY_FOR=1s"}, extra...)
@@ -149,13 +147,12 @@ func TestInvalidInput(t *testing.T) {
 		{"--span-id", "0000000000000000", "true"},
 		{"--span-id", "xyz", "true"},
 		{"--attr", "novalue", "true"},
-		{"--name", "x"}, // no command
+		{"--name", "x"},
 	} {
 		if _, err := Parse(args, nil, io.Discard); err == nil {
 			t.Errorf("%v: want an error", args)
 		}
 	}
-	// An invalid inherited TRACEPARENT starts a new trace instead of failing.
 	c := newCollector(t)
 	env := testEnv(t, c.srv.URL, "TRACEPARENT=garbage")
 	if code, _, _ := run(t, env, "true"); code != 0 || len(c.got()[0]["traceId"].(string)) != 32 {
@@ -173,7 +170,6 @@ func TestExitCodeAndAttrsFile(t *testing.T) {
 		t.Fatalf("code %d end %v", code, end)
 	}
 
-	// The child reports its real outcome: exit 0, but the work failed.
 	code, _, _ = run(t, env, "sh", "-c",
 		`printf 'work.pr=14\nstatus=error:ci says failed\n# comment\nbad line\n=x\n' >> "$AGENTFALL_ATTRS_FILE"`)
 	end = c.got()[3]
@@ -182,7 +178,6 @@ func TestExitCodeAndAttrsFile(t *testing.T) {
 		t.Fatalf("code %d status %v attrs %v", code, st, attrs(end))
 	}
 
-	// And the reverse: a non-zero exit the child marks ok.
 	code, _, _ = run(t, env, "sh", "-c", `echo status=ok >> "$AGENTFALL_ATTRS_FILE"; exit 1`)
 	if st := c.got()[5]["status"].(map[string]any); code != 1 || st["code"] != float64(1) {
 		t.Fatalf("code %d status %v", code, st)
@@ -202,7 +197,6 @@ func TestRunsWithoutCollectorAndSpools(t *testing.T) {
 		if _, err := os.Stat(marker); err != nil || code != 7 || stderr != "" {
 			t.Fatalf("%s: code %d stderr %q ran=%v", ep, code, stderr, err == nil)
 		}
-		// The retry budget (1s here) bounds the delay at exit.
 		if d := time.Since(began); d > 4*time.Second {
 			t.Errorf("%s: took %v", ep, d)
 		}
@@ -212,8 +206,6 @@ func TestRunsWithoutCollectorAndSpools(t *testing.T) {
 	}
 }
 
-// A: the collector is down while a run ends, then comes back. The next obs
-// run delivers the spooled end export.
 func TestSpoolIsFlushedByTheNextRun(t *testing.T) {
 	c := newCollector(t)
 	var down atomic.Bool
@@ -229,7 +221,6 @@ func TestSpoolIsFlushedByTheNextRun(t *testing.T) {
 	spoolDir := t.TempDir()
 	env := testEnv(t, srv.URL, "AGENTFALL_SPOOL_DIR="+spoolDir)
 	code, _, _ := run(t, env, "--name", "lost end", "true")
-	// R3-2: an export spooled for another collector is not sent here.
 	other, _, _ := run(t, testEnv(t, "http://127.0.0.1:1", "AGENTFALL_SPOOL_DIR="+spoolDir), "--name", "other collector", "true")
 	if files, _ := filepath.Glob(filepath.Join(spoolDir, "*.json")); code != 0 || other != 0 || len(files) != 2 {
 		t.Fatalf("not spooled: %v", files)
@@ -251,7 +242,6 @@ func TestSpoolIsFlushedByTheNextRun(t *testing.T) {
 	}
 }
 
-// A: transient failures at exit are retried, not spooled.
 func TestEndExportIsRetried(t *testing.T) {
 	c := newCollector(t)
 	var mu sync.Mutex
@@ -288,7 +278,6 @@ func TestEndExportIsRetried(t *testing.T) {
 	}
 }
 
-// 6: the running span is re-sent as a heartbeat, carrying its interval.
 func TestHeartbeat(t *testing.T) {
 	c := newCollector(t)
 	run(t, testEnv(t, c.srv.URL, "AGENTFALL_HEARTBEAT=1s"), "sh", "-c", "sleep 2.4")
@@ -301,7 +290,7 @@ func TestHeartbeat(t *testing.T) {
 			}
 		}
 	}
-	if running < 3 { // start + 2 heartbeats
+	if running < 3 {
 		t.Fatalf("running exports %d, want >= 3", running)
 	}
 	if _, err := Parse([]string{"--heartbeat", "10ms", "true"}, nil, io.Discard); err == nil {
@@ -309,20 +298,17 @@ func TestHeartbeat(t *testing.T) {
 	}
 }
 
-// 10: a huge line in AGENTFALL_ATTRS_FILE does not hide the lines after it.
 func TestAttrsFileLongLine(t *testing.T) {
 	c := newCollector(t)
 	_, _, stderr := run(t, testEnv(t, c.srv.URL), "sh", "-c",
 		`{ printf 'big='; head -c 200000 /dev/zero | tr '\0' x; printf '\nstatus=error:after the big line\n'; } >> "$AGENTFALL_ATTRS_FILE"`)
 	end := c.got()[1]
-	// Values are cut to 8 KiB before sending, so the export stays small.
 	if st := end["status"].(map[string]any); st["message"] != "after the big line" || len(attrs(end)["big"]) != maxValueBytes ||
 		!strings.HasSuffix(attrs(end)["big"], "…") || stderr != "" {
 		t.Fatalf("status %v big %d stderr %q", st, len(attrs(end)["big"]), stderr)
 	}
 }
 
-// 13: --link adds extra parents as span links.
 func TestLinks(t *testing.T) {
 	c := newCollector(t)
 	const trace = "0af7651916cd43dd8448eb211c80319c"
@@ -341,8 +327,6 @@ func TestLinks(t *testing.T) {
 	}
 }
 
-// 2: /dev/null is a character device but not a terminal, so SIGINT must be
-// forwarded when stdin is /dev/null (headless runs).
 func TestSIGINTForwardedWithDevNullStdin(t *testing.T) {
 	null, err := os.Open(os.DevNull)
 	if err != nil {
@@ -387,8 +371,6 @@ func TestForwardsSignals(t *testing.T) {
 	result := make(chan int)
 	go func() { result <- Run(cfg, env, sigs, strings.NewReader(""), io.Discard, io.Discard) }()
 
-	// Wait for the child to start (the start export carries no pid; the
-	// child needs a moment to install its trap).
 	time.Sleep(300 * time.Millisecond)
 	sigs <- syscall.SIGTERM
 	select {
@@ -400,15 +382,12 @@ func TestForwardsSignals(t *testing.T) {
 		t.Fatal("child did not get SIGTERM")
 	}
 
-	// A child killed by a signal exits 128+n, like a shell.
 	cfg, _ = Parse([]string{"sh", "-c", `kill -KILL $$`}, env, io.Discard)
 	if code := Run(cfg, env, make(chan os.Signal), strings.NewReader(""), io.Discard, io.Discard); code != 137 {
 		t.Fatalf("killed child: exit %d, want 137", code)
 	}
 }
 
-// R2-1: with the collector down, the end span is on disk before the first
-// retry, and a signal ends the retrying at once.
 func TestEndSpooledFirstAndSignalStopsRetry(t *testing.T) {
 	spoolDir := t.TempDir()
 	env := testEnv(t, "http://127.0.0.1:1", "AGENTFALL_SPOOL_DIR="+spoolDir, "AGENTFALL_RETRY_FOR=30s")
@@ -420,7 +399,7 @@ func TestEndSpooledFirstAndSignalStopsRetry(t *testing.T) {
 	done := make(chan int)
 	go func() { done <- Run(cfg, env, sigs, strings.NewReader(""), io.Discard, io.Discard) }()
 	var files []string
-	for range 100 { // spooled while still retrying: a SIGKILL now loses nothing
+	for range 100 {
 		if files, _ = filepath.Glob(filepath.Join(spoolDir, "*.json")); len(files) == 1 {
 			break
 		}
@@ -444,7 +423,6 @@ func TestEndSpooledFirstAndSignalStopsRetry(t *testing.T) {
 	}
 }
 
-// R2-1: once delivered, the spooled copy is deleted.
 func TestSpoolCopyDeletedOnDelivery(t *testing.T) {
 	c := newCollector(t)
 	spoolDir := t.TempDir()
@@ -454,8 +432,6 @@ func TestSpoolCopyDeletedOnDelivery(t *testing.T) {
 	}
 }
 
-// R2-4: a 4xx on the end export still records the end, without the
-// attributes from AGENTFALL_ATTRS_FILE, and leaves nothing in the spool.
 func TestRejectedEndIsResentWithCoreAttrs(t *testing.T) {
 	c := newCollector(t)
 	var rejected int
@@ -495,7 +471,6 @@ func TestRejectedEndIsResentWithCoreAttrs(t *testing.T) {
 	}
 }
 
-// R2-3/4: hundreds of attributes are capped client-side, keeping work.*.
 func TestManyAttrsKeepWorkAttrs(t *testing.T) {
 	c := newCollector(t)
 	run(t, testEnv(t, c.srv.URL), "--feature", "home", "sh", "-c",

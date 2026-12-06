@@ -6,43 +6,21 @@ import (
 	"strings"
 )
 
-// Steps: an agent's own spans (Claude Code's claude_code.*, or any GenAI
-// span) under a task would be hundreds of rows. They are folded into the
-// task's row instead, as Steps. A task is a span that carries work.* or
-// task.* attributes. A span is a step of a task when:
-//   - its parent is the task (or a step of it) and its service differs from
-//     the task's, its name starts with claude_code., or it has gen_ai.* or
-//     span.type attributes; anything below a step is a step too;
-//   - or its parent is not stored (yet) and it names the task in
-//     work.task.span_id. Exporters that send spans only when they end (Claude
-//     Code) leave the steps' parent, an agent turn, open for the whole run,
-//     so this is how their steps reach the task while it runs. Once the
-//     parent arrives, the parent decides.
-// A span whose parent is not stored, that names no task, and whose service
-// is not a task's goes into one "Unattached steps" row, not to the top
-// level. Traces with no task spans are unchanged.
-
-// AttrTaskSpanID names the task span a step belongs to.
 const AttrTaskSpanID = "work.task.span_id"
 
 const unattachedID = "steps:unattached"
 
-// stepView is one agent step shown inside its task's bar.
 type stepView struct {
 	ID     string  `json:"id"`
-	Start  float64 `json:"start"` // ms from trace start
+	Start  float64 `json:"start"`
 	End    float64 `json:"end"`
-	Kind   string  `json:"kind"` // tool, llm, hook or other
-	Name   string  `json:"name"` // tool name, model, hook or span title
+	Kind   string  `json:"kind"`
+	Name   string  `json:"name"`
 	Arg    string  `json:"arg,omitempty"`
-	Status string  `json:"status"` // ok, error or running
+	Status string  `json:"status"`
 	Tokens int64   `json:"tokens,omitempty"`
 }
 
-// isTaskSpan reports whether a span is a unit of assigned work. A span that
-// names its task (work.task.span_id), or an agent's own span (claude_code.*
-// or span.type), is a step, even if it carries task.* attributes copied from
-// its resource.
 func isTaskSpan(name string, a map[string]any) bool {
 	if _, ok := a[AttrTaskSpanID]; ok {
 		return false
@@ -73,10 +51,6 @@ func looksLikeStep(s, task traceSpanView) bool {
 	return false
 }
 
-// extractSteps removes step spans from spans and attaches the visible ones
-// to their task, or to one "Unattached steps" row. Container steps (an agent
-// turn) and the parts of a tool call (its execution, a permission wait) are
-// folded away.
 func extractSteps(spans []traceSpanView) []traceSpanView {
 	index := make(map[string]int, len(spans))
 	taskServices := map[string]bool{}
@@ -90,7 +64,7 @@ func extractSteps(spans []traceSpanView) []traceSpanView {
 		return spans
 	}
 	const unknown, no, unattached = -2, -1, -3
-	task := make([]int, len(spans)) // the task a step belongs to, unattached, or no
+	task := make([]int, len(spans))
 	for i := range task {
 		task[i] = unknown
 	}
@@ -142,8 +116,6 @@ func extractSteps(spans []traceSpanView) []traceSpanView {
 			loose = append(loose, toStep(s))
 		} else {
 			spans[t].Steps = append(spans[t].Steps, toStep(s))
-			// A task with no worker of its own takes its agent's (worker.id
-			// on the step, often a resource attribute of the agent's spans).
 			if spans[t].Worker == "" && attrText(s.Attributes, "worker.id") != "" {
 				spans[t].Worker = workerLabel(s.Attributes, spans[t].Actor)
 			}
@@ -208,7 +180,6 @@ func stepKind(s traceSpanView) string {
 	return "other"
 }
 
-// stepArgKeys are the attributes that say what a tool call acted on, in order.
 var stepArgKeys = []string{"full_command", "command", "file_path", "path", "pattern", "url", "query", "description", "gen_ai.tool.call.arguments"}
 
 func toStep(s traceSpanView) stepView {
@@ -245,7 +216,6 @@ func toStep(s traceSpanView) stepView {
 	return st
 }
 
-// oneLine collapses whitespace and cuts s to max runes.
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > max {
@@ -254,9 +224,6 @@ func oneLine(s string, max int) string {
 	return s
 }
 
-// workerLabel is the short worker chip: worker.id, else host.name.
-// A trailing number becomes W<n>; otherwise the value without a leading
-// "<actor>-".
 func workerLabel(a map[string]any, actor string) string {
 	v := firstNonEmpty(attrText(a, "worker.id"), attrText(a, "host.name"))
 	if v == "" {

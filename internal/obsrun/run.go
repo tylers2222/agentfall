@@ -1,9 +1,3 @@
-// Package obsrun implements `agentfall run`: wrap any command in an OpenTelemetry
-// span. The span is exported over OTLP/HTTP JSON when the command starts (no
-// end time, so it shows as running), again on every heartbeat while it runs,
-// and once more when it exits. The command always runs, whether or not a
-// collector is listening; an end export that cannot be delivered is retried
-// and then spooled to disk for a later agentfall run or obs serve to deliver.
 package obsrun
 
 import (
@@ -35,27 +29,23 @@ span, so anything it starts (including another agentfall run) nests under it.
 Flags:
 `
 
-// maxAttrsFile bounds how much of $AGENTFALL_ATTRS_FILE is read.
 const maxAttrsFile = 16 << 20
 
-// Config is a parsed `agentfall run` invocation.
 type Config struct {
 	Name, Feature, Kind, PR, Branch string
-	SpanID                          string   // optional fixed span id
-	Attrs                           []string // k=v
+	SpanID                          string
+	Attrs                           []string
 	Links                           [][2]string
-	Endpoint                        string // full URL of the /v1/traces endpoint
+	Endpoint                        string
 	Service                         string
-	Heartbeat                       time.Duration // 0: no heartbeat
-	RetryFor                        time.Duration // how long to retry the end export before spooling
+	Heartbeat                       time.Duration
+	RetryFor                        time.Duration
 	SpoolDir                        string
-	SpoolMax                        int64 // spool size cap in bytes; 0: the default
+	SpoolMax                        int64
 	Args                            []string
 	Debug                           bool
 }
 
-// Main parses args (everything after "run") and runs the command. It returns
-// the process exit code.
 func Main(args []string, env []string, stderr io.Writer) int {
 	cfg, err := Parse(args, env, stderr)
 	if errors.Is(err, flag.ErrHelp) {
@@ -126,7 +116,7 @@ func Parse(args []string, env []string, stderr io.Writer) (Config, error) {
 		if trace, span, _, ok := parseTraceparent(l); ok {
 			c.Links = append(c.Links, [2]string{trace, span})
 		} else if validID(l, 16) {
-			c.Links = append(c.Links, [2]string{"", l}) // same trace as this span
+			c.Links = append(c.Links, [2]string{"", l})
 		} else {
 			return c, fmt.Errorf("--link %q: want a traceparent or a 16-hex span id", l)
 		}
@@ -137,15 +127,13 @@ func Parse(args []string, env []string, stderr io.Writer) (Config, error) {
 	if c.Endpoint == "" {
 		c.Endpoint = endpointFromEnv(env)
 	}
-	c.Service = getenv(env, "OTEL_SERVICE_NAME") // empty: resource service.name, then "agentfall"
+	c.Service = getenv(env, "OTEL_SERVICE_NAME")
 	if c.Name == "" {
 		c.Name = filepath.Base(c.Args[0])
 	}
 	return c, nil
 }
 
-// sizeFlag parses a byte count with an optional K, M or G suffix (powers of
-// 1024).
 type sizeFlag struct{ p *int64 }
 
 func (f sizeFlag) String() string {
@@ -179,7 +167,6 @@ func (f sizeFlag) Set(v string) error {
 	return nil
 }
 
-// envDuration reads AGENTFALL_<key> (or OBS_<key>) as a duration.
 func envDuration(environ []string, key string, def time.Duration) time.Duration {
 	if v := envvar.Get(lookup(environ), key); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
@@ -201,8 +188,6 @@ func endpointFromEnv(env []string) string {
 
 var traceparentRe = regexp.MustCompile(`^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
 
-// parseTraceparent returns the trace id, parent span id and flags of a W3C
-// traceparent, or ok=false if it is missing or invalid.
 func parseTraceparent(tp string) (traceID, spanID, flags string, ok bool) {
 	m := traceparentRe.FindStringSubmatch(strings.TrimSpace(strings.ToLower(tp)))
 	if m == nil || m[1] == "ff" || !validID(m[2], 32) || !validID(m[3], 16) {
@@ -211,8 +196,6 @@ func parseTraceparent(tp string) (traceID, spanID, flags string, ok bool) {
 	return m[2], m[3], m[4], true
 }
 
-// Run starts the command and returns its exit code. Signals received on sigs
-// are forwarded to the child.
 func Run(c Config, env []string, sigs <-chan os.Signal, stdin io.Reader, stdout, stderr io.Writer) int {
 	traceID, parentID, flags, ok := parseTraceparent(getenv(env, "TRACEPARENT"))
 	if !ok {
@@ -229,17 +212,12 @@ func Run(c Config, env []string, sigs <-chan os.Signal, stdin io.Reader, stdout,
 		sp.Links = append(sp.Links, [2]string{firstNonEmpty(l[0], traceID), l[1]})
 	}
 
-	// stop closes on a signal that arrives after the command exits: agentfall run
-	// then stops retrying and exits at once, leaving the end span spooled.
 	stop, exited := make(chan struct{}), make(chan struct{})
 
-	// Deliver what earlier runs spooled, in the background.
 	flushed := make(chan struct{})
 	runStart := time.Now()
 	go func() { defer close(flushed); exp.flushSpool(c.SpoolDir, runStart, stop) }()
 
-	// Export the start without delaying the command. Each export gets its own
-	// copy of the span, because sp changes while it sends.
 	started := make(chan struct{})
 	first := sp.clone()
 	go func() { defer close(started); _ = exp.send(first, time.Second) }()
@@ -251,7 +229,7 @@ func Run(c Config, env []string, sigs <-chan os.Signal, stdin io.Reader, stdout,
 		f.Close()
 		defer os.Remove(attrsFile)
 		childEnv = setenv(childEnv, "AGENTFALL_ATTRS_FILE", attrsFile)
-		childEnv = setenv(childEnv, "OBS_ATTRS_FILE", attrsFile) // older scripts
+		childEnv = setenv(childEnv, "OBS_ATTRS_FILE", attrsFile)
 
 	}
 
@@ -283,7 +261,7 @@ func Run(c Config, env []string, sigs <-chan os.Signal, stdin io.Reader, stdout,
 	if statusErr != "" {
 		sp.StatusCode, sp.StatusMsg = 2, statusErr
 	}
-	core := len(sp.Attrs) // the attributes agentfall run set; the file's come after
+	core := len(sp.Attrs)
 	if attrsFile != "" {
 		applyAttrsFile(&sp, attrsFile, stderr)
 	}
@@ -298,7 +276,7 @@ func Run(c Config, env []string, sigs <-chan os.Signal, stdin io.Reader, stdout,
 	defer close(exited)
 	deadline := time.Now().Add(c.RetryFor)
 	c.deliverEnd(exp, sp, core, deadline, stop, started, stderr)
-	select { // let the spool flush finish, within what is left of the budget
+	select {
 	case <-flushed:
 	case <-stop:
 	case <-time.After(time.Until(deadline)):
@@ -306,10 +284,6 @@ func Run(c Config, env []string, sigs <-chan os.Signal, stdin io.Reader, stdout,
 	return code
 }
 
-// deliverEnd records the end span. It spools it first, so a kill at any
-// point leaves it on disk, then retries delivery for RetryFor and deletes the
-// spooled copy once delivered. If the collector rejects the span for good,
-// it is sent once more with only the core attributes.
 func (c Config) deliverEnd(exp exporter, sp span, core int, deadline time.Time, stop, started <-chan struct{}, stderr io.Writer) {
 	body, err := exp.body(sp)
 	if err != nil {
@@ -317,14 +291,12 @@ func (c Config) deliverEnd(exp exporter, sp span, core int, deadline time.Time, 
 		return
 	}
 	path, serr := spool.Write(c.SpoolDir, exp.endpoint, body, c.SpoolMax)
-	select { // keep the end export after the start export
+	select {
 	case <-started:
 	case <-stop:
 	}
 	err = exp.sendUntil(body, deadline, stop)
 	if errors.Is(err, errPermanent) {
-		// Most likely an attribute from AGENTFALL_ATTRS_FILE. Keep the end, the
-		// status and the attributes agentfall run set itself.
 		fmt.Fprintf(stderr, "agentfall run: span %s rejected (%v); sending it without the extra attributes\n", sp.SpanID, err)
 		slim := sp.clone()
 		slim.Attrs = append(slim.Attrs[:core:core], strAttr("agentfall.attrs.dropped", err.Error()))
@@ -351,8 +323,6 @@ func (c Config) deliverEnd(exp exporter, sp span, core int, deadline time.Time, 
 	}
 }
 
-// heartbeat re-sends the running span until done, so a lost start export
-// heals and the UI can tell a live run from a dead one.
 func heartbeat(exp exporter, sp span, every time.Duration, done <-chan struct{}) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -390,8 +360,6 @@ func isTerminal(r io.Reader) bool {
 	return ok && isatty(f.Fd())
 }
 
-// exitStatus maps a finished child to a shell-style exit code and, for a
-// failure, a status message.
 func exitStatus(ps *os.ProcessState, err error) (int, string) {
 	if ps == nil {
 		return 1, fmt.Sprint(err)
@@ -427,9 +395,6 @@ func startAttrs(c Config) []attr {
 	return as
 }
 
-// applyAttrsFile reads k=v lines the child appended to $AGENTFALL_ATTRS_FILE. Later
-// lines win. "status=ok" or "status=error[:message]" overrides the exit-code
-// status. Lines of any length are read; the file is read up to 16 MiB.
 func applyAttrsFile(sp *span, path string, stderr io.Writer) {
 	f, err := os.Open(path)
 	if err != nil {

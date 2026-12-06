@@ -5,25 +5,15 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 all: build
 
-## build: build the frontend and embed it into a single Go binary
 build: web
 	go build -ldflags "-X main.version=$(VERSION)" -o $(BINARY) ./cmd/agentfall
 	ln -sf agentfall bin/obs
 
-## build-linux: static Linux binary, no cgo (ARCH=arm64 or amd64; deploy detects it)
 ARCH ?= arm64
 build-linux: web
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -ldflags "-X main.version=$(VERSION)" -o bin/agentfall-linux-$(ARCH) ./cmd/agentfall
 
-## deploy: install or upgrade agentfall as a systemd user service on Linux
-##   make deploy HOST=user@server SERVE_ARGS="-addr 127.0.0.1:8080"  (over ssh)
-##   make deploy VM=<machine>     SERVE_ARGS="..."                    (OrbStack)
-##   HOST or VM is required. The target's architecture comes from uname.
-##   Linking the binary into /usr/local/bin as `obs` (so systemd units and
-##   minimal PATHs find it) needs passwordless sudo there; without it that
-##   step is skipped with a note, and obs is still in ~/.local/bin.
 SERVE_ARGS ?= -addr 127.0.0.1:8080
-# RSH runs one shell command line on the target.
 ifdef HOST
 RSH = ssh $(HOST)
 else ifdef VM
@@ -50,16 +40,13 @@ web-deps:
 web: web-deps
 	cd web && npm run build
 
-## dev-api: run the Go server (frontend served by Vite in dev)
 dev-api:
 	@mkdir -p web/dist && touch web/dist/.keep
 	go run ./cmd/agentfall
 
-## dev-web: run the Vite dev server (proxies /api to :8080)
 dev-web:
 	cd web && npm run dev
 
-## seed: send the sample agent run to a running binary over OTLP/HTTP JSON
 OTLP_ENDPOINT ?= http://localhost:4318
 seed:
 	curl -sS -X POST $(OTLP_ENDPOINT)/v1/traces -H 'Content-Type: application/json' --data-binary @testdata/agent-run.otlp.json

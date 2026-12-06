@@ -15,9 +15,8 @@ import (
 	"github.com/tylers2222/agentfall/internal/domain"
 )
 
-const maxBodyBytes = 16 << 20 // 16 MiB, after decompression
+const maxBodyBytes = 16 << 20
 
-// Handler serves the OTLP/HTTP trace endpoint, POST /v1/traces.
 func Handler(p *Pipeline, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/traces", func(w http.ResponseWriter, r *http.Request) {
@@ -39,11 +38,10 @@ func Handler(p *Pipeline, logger *slog.Logger) http.Handler {
 			return
 		}
 		spans, err := decode(body)
-		if err != nil { // the request itself is unreadable
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		// One bad span does not cost the sender the rest of its batch.
 		spans, rejected, reason := sanitize(spans)
 		if rejected > 0 {
 			logger.Warn("rejected spans", "count", rejected, "first", reason)

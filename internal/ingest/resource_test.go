@@ -2,8 +2,6 @@ package ingest
 
 import "testing"
 
-// Resource attributes the UI reads (work.*, task.*, gen_ai.agent.*, worker.*)
-// are copied onto each span, without overriding the span's own.
 func TestResourceAttributesReachSpans(t *testing.T) {
 	body := []byte(`{"resourceSpans":[{"resource":{"attributes":[
 		{"key":"service.name","value":{"stringValue":"claude-code"}},

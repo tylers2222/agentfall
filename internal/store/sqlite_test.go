@@ -47,7 +47,6 @@ func TestEndPostReplacesRunningButNotTheReverse(t *testing.T) {
 	ended := span("t", "a", 500)
 	ended.Status = domain.StatusOK
 	mustAppend(t, db, ended)
-	// A late duplicate of the start post must not reopen the span.
 	mustAppend(t, db, span("t", "a", 0))
 
 	got, _ = db.Trace("t")
@@ -80,14 +79,14 @@ func TestListTracesSummarisesInSQL(t *testing.T) {
 	failed := span("a", "failed", 1000)
 	failed.ParentSpanID, failed.Status = "root", domain.StatusError
 	failed.Attributes = map[string]any{"work.feature": "home"}
-	live := span("a", "live", 0) // running, with a 60s heartbeat
+	live := span("a", "live", 0)
 	live.ParentSpanID = "root"
 	live.Attributes = map[string]any{"work.feature": "invites", "obs.heartbeat.interval": int64(60)}
 	mustAppend(t, db, root, failed, live)
 	other := span("b", "x", 500)
 	other.Service = "svc"
 	mustAppend(t, db, other)
-	mustAppend(t, db, span("a", "late", 10)) // trace a gets the latest write
+	mustAppend(t, db, span("a", "late", 10))
 
 	now := clock.Add(time.Minute)
 	list, err := db.ListTraces(domain.TraceQuery{Limit: 10}, now, 2*time.Hour)
@@ -104,7 +103,6 @@ func TestListTracesSummarisesInSQL(t *testing.T) {
 	if b := list[1]; b.Title != "x" || b.Service != "svc" || b.Running != 0 || b.DurationMs != 500 {
 		t.Errorf("trace b: %+v", b)
 	}
-	// Three missed heartbeats (3 min): the running span is stale, an error, not running.
 	later, _ := db.ListTraces(domain.TraceQuery{Limit: 10}, now.Add(4*time.Minute), 2*time.Hour)
 	if later[0].Running != 0 || later[0].Errors != 2 {
 		t.Errorf("after 3 missed heartbeats: %+v", later[0])
@@ -116,10 +114,10 @@ func TestListTracesSummarisesInSQL(t *testing.T) {
 
 func TestRerunOfSameSpanID(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "o.db"))
-	first := span("t", "task", 1000) // run 1: t0 .. t0+1s
+	first := span("t", "task", 1000)
 	mustAppend(t, db, first)
 
-	rerun := span("t", "task", 0) // run 2 starts later and is running
+	rerun := span("t", "task", 0)
 	rerun.Start = t0.Add(time.Hour)
 	mustAppend(t, db, rerun)
 	got, _ := db.Trace("t")
@@ -127,7 +125,7 @@ func TestRerunOfSameSpanID(t *testing.T) {
 		t.Fatalf("re-run should replace the old finished copy: %+v", got[0])
 	}
 
-	mustAppend(t, db, first) // a late (spooled) copy of run 1 arrives
+	mustAppend(t, db, first)
 	got, _ = db.Trace("t")
 	if !got[0].Start.Equal(rerun.Start) {
 		t.Fatalf("a late copy of the old run must not win: %+v", got[0])
@@ -137,7 +135,7 @@ func TestRerunOfSameSpanID(t *testing.T) {
 func TestBadSpanIsSkippedNotTheBatch(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "o.db"))
 	bad := span("t", "bad", 10)
-	bad.Attributes = map[string]any{"f": func() {}} // cannot be encoded as JSON
+	bad.Attributes = map[string]any{"f": func() {}}
 	err := db.Append([]domain.Span{span("t", "a", 10), bad, span("t", "b", 10)})
 	if err == nil {
 		t.Fatal("want an error reporting the skipped span")
@@ -171,7 +169,6 @@ func TestPRsPerRepo(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Same number in another repo is a different PR.
 	_ = db.UpsertPRs("o/b", []domain.PullRequest{{Number: 12, HeadRef: "x", BaseRef: "main", State: "OPEN"}})
 	_ = db.UpsertPRs("o/a", []domain.PullRequest{{Number: 13, HeadRef: "home-2", BaseRef: "home", State: "MERGED", BasePR: 12}})
 
@@ -187,7 +184,6 @@ func TestPRsPerRepo(t *testing.T) {
 	}
 }
 
-// A version 1 database (PRs keyed by number, task-link columns) opens and is migrated.
 func TestMigratesVersion1(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "o.db")
 	db := open(t, path)
@@ -204,8 +200,6 @@ func TestMigratesVersion1(t *testing.T) {
 	}
 }
 
-// R2-7: replaying an unchanged ended span is a no-op, so the trace keeps its
-// place in the list and its retention clock. A change still lands.
 func TestUnchangedReplayKeepsReceived(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "o.db"))
 	clock := t0
@@ -233,7 +227,7 @@ func TestUnchangedReplayKeepsReceived(t *testing.T) {
 	running := span("t", "b", 0)
 	mustAppend(t, db, running)
 	clock = clock.Add(time.Minute)
-	mustAppend(t, db, running) // a heartbeat: same content, still counts
+	mustAppend(t, db, running)
 	for _, s := range must(db.Trace("t")) {
 		if s.SpanID == "b" && !s.Received.Equal(clock) {
 			t.Fatalf("heartbeat did not refresh received: %v", s.Received)
@@ -297,8 +291,6 @@ func TestSidebarTitleDropsActorPrefix(t *testing.T) {
 	}
 }
 
-// An agent's own spans inside a task are not actors, running work or
-// failures in the sidebar; task.title names the trace.
 func TestListTracesIgnoresSteps(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "o.db"))
 	task := span("t", "a", 0)
@@ -316,8 +308,6 @@ func TestListTracesIgnoresSteps(t *testing.T) {
 	}
 }
 
-// A span that names its task (work.task.span_id) is a step even when its
-// parent is not stored and it carries task.* attributes.
 func TestTaggedStepsAreNotActors(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "o.db"))
 	task := span("t", "a", 0)

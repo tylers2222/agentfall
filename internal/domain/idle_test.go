@@ -10,7 +10,7 @@ func TestIdleBreaks(t *testing.T) {
 	m := int64(time.Minute)
 	for _, c := range []struct {
 		name   string
-		busy   []Interval // minutes
+		busy   []Interval
 		end    int64
 		breaks string
 		idle   time.Duration
@@ -35,7 +35,6 @@ func TestIdleBreaks(t *testing.T) {
 			t.Errorf("%s: %v idle %v, want %s idle %v", c.name, got, idle, c.breaks, c.idle)
 		}
 	}
-	// Seconds between tasks are never a break, however short the trace.
 	if got, _ := IdleBreaks([]Interval{{0, 1e9}, {30e9, 31e9}}, 0, 31e9); got != nil {
 		t.Errorf("30s pause: %v", got)
 	}

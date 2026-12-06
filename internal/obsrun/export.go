@@ -38,7 +38,6 @@ func intAttr(k string, v int64) attr {
 	return attr{Key: k, Value: attrValue{Int: &s}}
 }
 
-// setAttr sets k to the string v, replacing an earlier value of k.
 func setAttr(as []attr, k, v string) []attr {
 	for i := range as {
 		if as[i].Key == k {
@@ -60,15 +59,13 @@ func hasAttr(as []attr, k string) bool {
 
 type span struct {
 	TraceID, SpanID, ParentSpanID, Name string
-	Start, End                          time.Time // End zero: still running
+	Start, End                          time.Time
 	Attrs                               []attr
-	Links                               [][2]string // trace id, span id
-	StatusCode                          int         // 0 unset, 1 ok, 2 error
+	Links                               [][2]string
+	StatusCode                          int // 0 unset, 1 ok, 2 error
 	StatusMsg                           string
 }
 
-// clone copies the span so another goroutine can send it while this one
-// keeps changing the original.
 func (s span) clone() span {
 	s.Attrs = slices.Clone(s.Attrs)
 	s.Links = slices.Clone(s.Links)
@@ -87,8 +84,6 @@ type exporter struct {
 // than 408 and 429).
 var errPermanent = errors.New("rejected by collector")
 
-// send makes one attempt to deliver a span. Errors are returned and, with
-// --debug, printed; they never fail the command.
 func (e exporter) send(s span, timeout time.Duration) error {
 	body, err := e.body(s)
 	if err == nil {
@@ -98,11 +93,8 @@ func (e exporter) send(s span, timeout time.Duration) error {
 	return err
 }
 
-// errStopped means a signal arrived while retrying.
 var errStopped = errors.New("stopped by a signal")
 
-// sendUntil retries body with backoff until it is delivered, rejected for
-// good, the deadline passes, or stop is closed.
 func (e exporter) sendUntil(body []byte, deadline time.Time, stop <-chan struct{}) error {
 	wait := 250 * time.Millisecond
 	for {
@@ -124,9 +116,6 @@ func (e exporter) sendUntil(body []byte, deadline time.Time, stop <-chan struct{
 	}
 }
 
-// flushSpool delivers spooled exports, oldest first, and stops at the first
-// failure: the collector is probably still down. Files spooled at or after
-// notAfter belong to this run, which delivers them itself.
 func (e exporter) flushSpool(dir string, notAfter time.Time, stop <-chan struct{}) {
 	cutoff := fmt.Sprintf("%020d", notAfter.UnixNano())
 	for _, name := range spool.Files(dir) {
@@ -135,7 +124,7 @@ func (e exporter) flushSpool(dir string, notAfter time.Time, stop <-chan struct{
 		}
 		endpoint, body, err := spool.Read(name)
 		if err != nil || (endpoint != "" && endpoint != e.endpoint) {
-			continue // another collector's export: leave it for a run aimed there
+			continue
 		}
 		switch err := e.postStop(body, 2*time.Second, stop); {
 		case err == nil:
@@ -158,7 +147,6 @@ func (e exporter) post(body []byte, timeout time.Duration) error {
 	return e.postStop(body, timeout, nil)
 }
 
-// postStop is one POST that gives up when stop is closed.
 func (e exporter) postStop(body []byte, timeout time.Duration, stop <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -200,8 +188,6 @@ func (e exporter) body(s span) ([]byte, error) {
 	return json.Marshal(e.request(s.limited()))
 }
 
-// Client-side limits, matching what agentfall serve keeps, so an export never
-// grows past what the collector accepts.
 const (
 	maxAttrs      = 128
 	maxKeyBytes   = 256
@@ -210,11 +196,8 @@ const (
 	maxMsgBytes   = 2 << 10
 )
 
-// keptPrefixes are kept first when there are more than maxAttrs attributes.
 var keptPrefixes = []string{"work.", "agentfall.", "obs.", "gen_ai.", "vcs.", "service.", "process."}
 
-// limited returns a copy of s with long strings truncated and at most
-// maxAttrs attributes: the ones the UI reads first, then the rest in order.
 func (s span) limited() span {
 	s = s.clone()
 	s.Name = truncate(s.Name, maxNameBytes)
@@ -244,7 +227,6 @@ func (s span) limited() span {
 	return s
 }
 
-// truncate cuts s to at most n bytes on a UTF-8 boundary, ending in "…".
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
