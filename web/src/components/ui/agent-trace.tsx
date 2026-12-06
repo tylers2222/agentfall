@@ -339,12 +339,13 @@ interface TraceRowProps {
   selected: boolean
   focusable: boolean
   dimmed: boolean
+  offPin: boolean
   onToggle: (key: string) => void
   onSelect: (row: Row) => void
   onFocusRow: (key: string) => void
 }
 
-const TraceRow = React.memo(function TraceRow({ row, index, scale, trackWidth, selected, focusable, dimmed, onToggle, onSelect, onFocusRow }: TraceRowProps) {
+const TraceRow = React.memo(function TraceRow({ row, index, scale, trackWidth, selected, focusable, dimmed, offPin, onToggle, onSelect, onFocusRow }: TraceRowProps) {
   const { node, step, depth } = row
   const span = node.span
   const v = viewOf(row)
@@ -383,7 +384,8 @@ const TraceRow = React.memo(function TraceRow({ row, index, scale, trackWidth, s
       className={cn(
         "trace-row group/row absolute inset-x-0 top-0 flex h-[var(--row)] cursor-pointer items-center outline-none select-none",
         "focus-visible:ring-ring/60 focus-visible:ring-2 focus-visible:ring-inset",
-        dimmed && "opacity-30"
+        dimmed ? "opacity-30" : offPin && "opacity-35",
+        "transition-opacity duration-100"
       )}
       style={{ transform: `translateY(${index * 100}%)` }}
     >
@@ -480,6 +482,7 @@ function parallelism(spans: TraceSpan[]) {
   return {
     running,
     peak,
+    at: (t: number) => units.reduce((n, u) => n + (u.start <= t && t <= Math.max(u.start, u.end) ? 1 : 0), 0),
     path: (scale: TimeScale) => {
       const y = (v: number) => peak - v
       const x = (t: number) => Math.min(1, scale.pos(t)) * 1000
@@ -559,6 +562,7 @@ export function AgentTrace({
   const selected = selectedId !== undefined ? selectedId : selectedOwn
   const [flipped, setFlipped] = React.useState<ReadonlySet<string>>(() => new Set())
   const [focusKey, setFocusKey] = React.useState<string | null>(null)
+  const [pin, setPin] = React.useState<number | null>(null)
   const wantFocus = React.useRef(false)
 
   React.useLayoutEffect(() => {
@@ -612,7 +616,43 @@ export function AgentTrace({
   }, [scale, total, trackWidth, step])
   const stats = React.useMemo(() => traceStats(spans), [spans])
   const parallel = React.useMemo(() => parallelism(spans), [spans])
-  const nowPct = scale.pos(clamp(defaultTime ?? total, 0, total)) * 100
+  const pinned = pin != null
+  const pinTime = clamp(pin ?? defaultTime ?? total, 0, total)
+  const nowPct = scale.pos(pinTime) * 100
+  const pinCount = React.useMemo(() => (pin == null ? 0 : parallel.at(pin)), [parallel, pin])
+  const pinFrom = (clientX: number) => {
+    const el = rulerRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    setPin(scale.time(clamp((clientX - r.left) / Math.max(1, r.width), 0, 1)))
+  }
+  const pinHandlers = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      pinFrom(e.clientX)
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) pinFrom(e.clientX)
+    },
+    onDoubleClick: () => setPin(null),
+  }
+  const onPinKey = (e: React.KeyboardEvent) => {
+    const stepPx = (e.shiftKey ? 40 : 4) / Math.max(1, trackWidth)
+    const p = scale.pos(pinTime)
+    if (e.key === "ArrowLeft") setPin(scale.time(clamp(p - stepPx, 0, 1)))
+    else if (e.key === "ArrowRight") setPin(scale.time(clamp(p + stepPx, 0, 1)))
+    else if (e.key === "Home") setPin(0)
+    else if (e.key === "End" || e.key === "Escape") setPin(null)
+    else return
+    e.preventDefault()
+  }
+  React.useEffect(() => {
+    if (!pinned) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPin(null)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [pinned])
   const runState = status ?? "completed"
 
   React.useLayoutEffect(() => {
@@ -789,7 +829,7 @@ export function AgentTrace({
       <div className="relative">
         <div data-slot="trace-ruler" className={cn("border-border relative flex h-8 items-center border-b", !showRuler && "h-7")}>
           <span className="text-muted-foreground w-[var(--gutter)] shrink-0 pl-3 text-[10.5px] font-medium tracking-[0.08em] uppercase">Span</span>
-          <div ref={rulerRef} className={cn(domain, "inset-y-0 right-[calc(var(--tail)+var(--sbw))]")}>
+          <div ref={rulerRef} {...pinHandlers} className={cn(domain, "inset-y-0 right-[calc(var(--tail)+var(--sbw))] cursor-ew-resize touch-none select-none")}>
             {breakCols(false)}
             {showRuler &&
               ticks.map(({ t, pos }) => (
@@ -801,7 +841,29 @@ export function AgentTrace({
                   {t === 0 ? (step >= S ? "0s" : "0ms") : formatSpan(t)}
                 </span>
               ))}
-            <span aria-hidden="true" className="now-dot absolute bottom-0 z-10 size-[7px] translate-y-1/2 rounded-full" style={{ left: `calc(${nowPct}% - 3.5px)` }} />
+            {pinned && (
+              <span
+                className="pin-chip pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-[4px] px-1.5 text-[10.5px] leading-[18px] font-medium whitespace-nowrap tabular-nums"
+                style={nowPct > 70 ? { right: `calc(${100 - nowPct}% + 6px)` } : { left: `calc(${nowPct}% + 6px)` }}
+              >
+                {formatSpan(pinTime)}
+              </span>
+            )}
+            <span
+              role="slider"
+              tabIndex={0}
+              aria-label="Pin: drag to see what was running at a moment"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(total)}
+              aria-valuenow={Math.round(pinTime)}
+              aria-valuetext={`${formatSpan(pinTime)}${pinned ? `, ${pinCount} running` : ""}`}
+              onKeyDown={onPinKey}
+              className={cn(
+                "now-dot focus-visible:ring-ring absolute bottom-0 z-10 translate-y-1/2 cursor-ew-resize rounded-full outline-none focus-visible:ring-2",
+                pinned ? "size-[11px]" : "size-[9px]"
+              )}
+              style={{ left: `calc(${nowPct}% - ${pinned ? 5.5 : 4.5}px)` }}
+            />
           </div>
         </div>
 
@@ -809,12 +871,26 @@ export function AgentTrace({
           <div data-slot="trace-concurrency" className="border-border relative flex h-6 items-center border-b" title={`At most ${parallel.peak} running at once`}>
             <span className="text-muted-foreground flex w-[var(--gutter)] shrink-0 items-center gap-1.5 pl-3 text-[10.5px] leading-none">
               <span className="font-medium tracking-[0.08em] uppercase">Parallel</span>
-              <span className="tabular-nums">
-                peak <span className="text-foreground/80">{parallel.peak}</span>
-                {parallel.running > 0 && <span className="live-text"> · {parallel.running} now</span>}
-              </span>
+              {pinned ? (
+                <span className="tabular-nums" aria-live="polite">
+                  <span className="live-text font-medium">{pinCount}</span> running at {formatSpan(pinTime)}
+                  <button
+                    type="button"
+                    onClick={() => setPin(null)}
+                    className="hover:text-foreground focus-visible:ring-ring/60 ml-1.5 rounded px-1 outline-none focus-visible:ring-2"
+                    title="Clear the pin (Esc)"
+                  >
+                    ×
+                  </button>
+                </span>
+              ) : (
+                <span className="tabular-nums">
+                  peak <span className="text-foreground/80">{parallel.peak}</span>
+                  {parallel.running > 0 && <span className="live-text"> · {parallel.running} now</span>}
+                </span>
+              )}
             </span>
-            <div className={cn(domain, "inset-y-0 right-[calc(var(--tail)+var(--sbw))]")}>
+            <div {...pinHandlers} className={cn(domain, "inset-y-0 right-[calc(var(--tail)+var(--sbw))] cursor-ew-resize touch-none select-none")}>
               {breakCols(false)}
               <span aria-hidden="true" className="now-line absolute inset-y-0 w-px" style={{ left: `${nowPct}%` }} />
               <svg aria-hidden="true" className="absolute inset-x-0 top-1 bottom-0.5 block h-[calc(100%-6px)] w-full" viewBox={`0 0 1000 ${parallel.peak}`} preserveAspectRatio="none">
@@ -852,6 +928,7 @@ export function AgentTrace({
                     selected={selected === row.key}
                     focusable={i === focusIndex}
                     dimmed={focusKeyActor != null && (actor ? actorKey(actor) : "") !== focusKeyActor}
+                    offPin={pinned && !(row.start <= pinTime && pinTime <= row.end)}
                     onToggle={toggle}
                     onSelect={selectRow}
                     onFocusRow={setFocusKey}

@@ -169,6 +169,10 @@
   color: var(--live);
   box-shadow: 0 0 0 2px var(--card);
 }
+.pin-chip {
+  color: var(--card);
+  background-color: var(--live);
+}
 .trace-sparkle,
 .live-text {
   color: var(--live);
