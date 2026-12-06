@@ -1,16 +1,12 @@
 import type { TimeScale } from "@/lib/timescale"
 import { cn } from "@/lib/utils"
 
-/** One agent step (a tool call, a model call, a hook) inside a task. Mirrors stepView in
- *  internal/httpapi/steps.go. Times are ms from the start of the run. */
 export interface TraceStep {
   id: string
   start: number
   end: number
   kind: "tool" | "llm" | "hook" | "other"
-  /** Tool name, model, hook name or span title. */
   name: string
-  /** What a tool acted on: the command, a file name, a pattern. */
   arg?: string
   status: "ok" | "error" | "running"
   tokens?: number
@@ -18,7 +14,6 @@ export interface TraceStep {
 
 const FILE_TOOLS = new Set(["Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "NotebookRead"])
 
-/** A step in a few words: "Bash: gh pr checks 42", "Edit sign-in.tsx", "thinking…". */
 export function stepText(st: TraceStep, live = false): string {
   switch (st.kind) {
     case "llm":
@@ -33,7 +28,6 @@ export function stepText(st: TraceStep, live = false): string {
 
 const shortModel = (m: string) => m.replace(/^claude-/, "")
 
-/** The step a running task is on: the one that started last. */
 export const latestStep = (steps: TraceStep[]) =>
   steps.reduce<TraceStep | undefined>((a, b) => (!a || b.start >= a.start ? b : a), undefined)
 
@@ -43,7 +37,6 @@ export const stepClass = (st: TraceStep) =>
 const formatDur = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
 
-/** Steps as marks across a bar that runs `from`..`to` on the run's time scale. Needs --actor-c. */
 export function StepMarks({ steps, from, to, scale }: { steps: TraceStep[]; from: number; to: number; scale: TimeScale }) {
   const left = scale.pos(from)
   const span = scale.pos(to) - left
@@ -64,7 +57,6 @@ export function StepMarks({ steps, from, to, scale }: { steps: TraceStep[]; from
 
 type StepGroup = { key: string; steps: TraceStep[] }
 
-/** Back-to-back steps of the same tool (or model) collapse into one line. */
 function group(steps: TraceStep[]): StepGroup[] {
   const out: StepGroup[] = []
   for (const st of steps) {
@@ -76,7 +68,6 @@ function group(steps: TraceStep[]): StepGroup[] {
   return out
 }
 
-/** The compact step list: when, what, how long. */
 export function StepList({
   steps,
   from,
@@ -118,7 +109,6 @@ export function StepList({
   )
 }
 
-/** Totals for a task's steps: tool calls by name, tokens, model time vs tool time. */
 export function stepTotals(steps: TraceStep[]) {
   const tools = new Map<string, number>()
   let tokens = 0

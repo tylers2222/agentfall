@@ -1,22 +1,15 @@
-/** A long stretch with nothing running, in ms from the start of the run. */
 export interface TimeBreak {
   start: number
   end: number
 }
 
-/** Maps real time to a position on the axis and back. Work is to scale; each break takes a fixed,
- *  narrow share, however long it lasted. */
 export interface TimeScale {
-  /** Run length as drawn: working time plus the breaks' drawn widths, in ms. */
   drawn: number
   breaks: TimeBreak[]
-  /** Real ms → 0..1 along the axis. */
   pos: (ms: number) => number
-  /** 0..1 along the axis → real ms. */
   time: (pos: number) => number
 }
 
-/** `breakShare` is the part of the axis one break takes; all of them together never take over 40%. */
 export function timeScale(total: number, breaks: TimeBreak[] = [], breakShare = 0.03): TimeScale {
   total = Math.max(1, total)
   const cuts = breaks
@@ -29,7 +22,6 @@ export function timeScale(total: number, breaks: TimeBreak[] = [], breakShare = 
     return { drawn: total, breaks: [], pos: (ms) => ms / total, time: (p) => p * total }
   }
   const drawn = work / (1 - cuts.length * share)
-  // Corner points of the piecewise-linear map: [real ms, drawn ms].
   const pts: [number, number][] = [[0, 0]]
   for (const b of cuts) {
     const [t, d] = pts[pts.length - 1]!
@@ -50,6 +42,5 @@ export function timeScale(total: number, breaks: TimeBreak[] = [], breakShare = 
   return { drawn, breaks: cuts, pos: (ms) => map(ms, 0, 1) / drawn, time: (p) => (p >= 1 ? total : map(p * drawn, 1, 0)) }
 }
 
-/** Idle time in round figures: 8m, 3h, 16h. */
 export const formatIdle = (ms: number) =>
   ms < 5_400_000 ? `${Math.round(ms / 60_000)}m idle` : `${Math.round(ms / 3_600_000)}h idle`

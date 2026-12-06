@@ -9,7 +9,6 @@ export default defineConfig({
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
   server: {
-    // Forward API calls to the Go server during `npm run dev`.
     proxy: { "/api": "http://localhost:8080" },
   },
   build: { outDir: "dist", emptyOutDir: true },

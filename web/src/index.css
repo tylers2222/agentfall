@@ -3,7 +3,6 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* shadcn/ui theme tokens (neutral). Components reference these via bg-primary, text-muted-foreground, etc. */
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
@@ -81,67 +80,219 @@
   }
 }
 
-/* Actor colors: --actor-c is set per element from web/src/lib/actor.ts. The
-   palette is light in both themes, so text on a pill is always dark. */
 .actor-pill {
   background-color: var(--actor-c);
   color: #0b1220;
 }
-.actor-fill,
 .actor-dot {
   background-color: var(--actor-c);
 }
 
-/* A failed span's bar: red hatching over the actor color, plus a red end cap
-   (see agent-trace.tsx), so even a thin bar shows it failed. */
-.bar-failed {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--destructive) 0 2.5px,
-    transparent 2.5px 6px
-  );
+:root {
+  --live: oklch(0.58 0.18 255);
+  --ok: oklch(0.56 0.13 160);
+  --slowest: oklch(0.66 0.17 55);
+  --grid: oklch(0 0 0 / 0.055);
+  --now: oklch(0.145 0 0 / 0.28);
+  --row-hover: oklch(0 0 0 / 0.028);
+  --row-selected: oklch(0.58 0.18 255 / 0.08);
+  --tile-bg: oklch(0 0 0 / 0.035);
+  --tile-edge: oklch(0 0 0 / 0.09);
+  --bar-neutral: oklch(0.5 0 0 / 0.11);
+  --bar-neutral-edge: oklch(0.45 0 0 / 0.2);
+  --bar-sheen: oklch(1 0 0 / 0.55);
+  --bar-llm: oklch(0.62 0.15 295 / 0.2);
+  --bar-llm-edge: oklch(0.55 0.15 295 / 0.42);
+  --bar-tool: oklch(0.6 0.06 220 / 0.18);
+  --bar-tool-edge: oklch(0.5 0.06 220 / 0.4);
+  --seg-llm: oklch(0.6 0.18 300);
+  --seg-tool: oklch(0.66 0.12 215);
+  --seg-other: oklch(0.6 0 0 / 0.6);
 }
 
-/* A running span's bar: moving stripes over the actor color. */
-.bar-live {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    oklch(1 0 0 / 0.28) 0 5px,
-    transparent 5px 10px
-  );
-  background-size: 14.14px 14.14px;
-  animation: bar-live 0.8s linear infinite;
+.dark {
+  --live: oklch(0.7 0.15 250);
+  --ok: oklch(0.74 0.13 160);
+  --slowest: oklch(0.76 0.15 60);
+  --grid: oklch(1 0 0 / 0.05);
+  --now: oklch(1 0 0 / 0.32);
+  --row-hover: oklch(1 0 0 / 0.028);
+  --row-selected: oklch(0.7 0.15 250 / 0.09);
+  --tile-bg: oklch(1 0 0 / 0.045);
+  --tile-edge: oklch(1 0 0 / 0.09);
+  --bar-neutral: oklch(1 0 0 / 0.075);
+  --bar-neutral-edge: oklch(1 0 0 / 0.12);
+  --bar-sheen: oklch(1 0 0 / 0.07);
+  --bar-llm: oklch(0.42 0.1 295 / 0.5);
+  --bar-llm-edge: oklch(0.58 0.12 295 / 0.55);
+  --bar-tool: oklch(0.4 0.045 225 / 0.5);
+  --bar-tool-edge: oklch(0.55 0.055 225 / 0.55);
+  --seg-llm: oklch(0.66 0.16 300);
+  --seg-tool: oklch(0.78 0.12 210);
+  --seg-other: oklch(1 0 0 / 0.35);
 }
-@keyframes bar-live {
-  to {
-    background-position: 14.14px 0;
+
+.idle-break {
+  background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--muted) 70%, transparent) 0 4px, transparent 4px 8px);
+}
+
+.trace-row:hover {
+  background-color: var(--row-hover);
+}
+.trace-row[data-selected="true"] {
+  background-color: var(--row-selected);
+  box-shadow: inset 2px 0 0 var(--live);
+}
+
+.trace-tile {
+  background-color: var(--tile-bg);
+  border-color: var(--tile-edge);
+  color: var(--foreground);
+}
+.trace-tile-actor {
+  background-color: color-mix(in oklab, var(--actor-c) 15%, transparent);
+  border-color: color-mix(in oklab, var(--actor-c) 40%, transparent);
+  color: var(--actor-c);
+}
+
+.trace-grid {
+  background-color: var(--grid);
+}
+.now-line {
+  background-color: var(--now);
+}
+.now-dot,
+.status-dot {
+  background-color: currentColor;
+}
+.now-dot {
+  color: var(--live);
+  box-shadow: 0 0 0 2px var(--card);
+}
+.trace-sparkle,
+.live-text {
+  color: var(--live);
+}
+.parallel-path {
+  fill: color-mix(in oklab, var(--live) 14%, transparent);
+  stroke: color-mix(in oklab, var(--live) 55%, transparent);
+}
+
+.status-badge {
+  color: var(--ok);
+  background-color: color-mix(in oklab, var(--ok) 10%, transparent);
+  border-color: color-mix(in oklab, var(--ok) 28%, transparent);
+}
+.status-badge[data-state="running"] {
+  color: var(--live);
+  background-color: color-mix(in oklab, var(--live) 14%, transparent);
+  border-color: color-mix(in oklab, var(--live) 32%, transparent);
+}
+.status-badge[data-state="running"] .status-dot {
+  animation: status-pulse 1.6s ease-in-out infinite;
+}
+.status-badge[data-state="failed"] {
+  color: var(--destructive);
+  background-color: color-mix(in oklab, var(--destructive) 10%, transparent);
+  border-color: color-mix(in oklab, var(--destructive) 30%, transparent);
+}
+@keyframes status-pulse {
+  50% {
+    opacity: 0.35;
   }
 }
+
+.slowest-badge {
+  color: var(--slowest);
+  background-color: color-mix(in oklab, var(--slowest) 10%, transparent);
+  border-color: color-mix(in oklab, var(--slowest) 35%, transparent);
+}
+
+.trace-bar {
+  isolation: isolate;
+}
+.tbar-neutral {
+  background-color: var(--bar-neutral);
+  border-color: var(--bar-neutral-edge);
+  background-image: linear-gradient(90deg, var(--bar-sheen), transparent 22%, transparent 70%, var(--bar-sheen));
+}
+.tbar-llm {
+  background-color: var(--bar-llm);
+  border-color: var(--bar-llm-edge);
+}
+.tbar-tool {
+  background-color: var(--bar-tool);
+  border-color: var(--bar-tool-edge);
+}
+.tbar-error {
+  background-color: color-mix(in oklab, var(--destructive) 16%, transparent);
+  border-color: color-mix(in oklab, var(--destructive) 65%, transparent);
+}
+.tbar-live {
+  border-right-color: transparent;
+  background-image: linear-gradient(90deg, transparent 0, transparent calc(100% - 36px), color-mix(in oklab, var(--live) 38%, transparent));
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 10px), rgb(0 0 0 / 0.45));
+  mask-image: linear-gradient(90deg, #000 calc(100% - 10px), rgb(0 0 0 / 0.45));
+}
+.tbar-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--live) 30%, transparent), transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: tbar-sweep 1.8s ease-in-out infinite;
+}
+@keyframes tbar-sweep {
+  from {
+    background-position: -70% 0;
+  }
+  to {
+    background-position: 170% 0;
+  }
+}
+
+.seg-llm {
+  background-color: var(--seg-llm);
+}
+.seg-tool {
+  background-color: var(--seg-tool);
+}
+.seg-other {
+  background-color: var(--seg-other);
+}
+.seg-error {
+  background-color: var(--destructive);
+}
+
+.trace-spinner {
+  border-radius: 9999px;
+  border: 1.5px solid color-mix(in oklab, var(--live) 22%, transparent);
+  border-top-color: var(--live);
+  animation: trace-spin 0.8s linear infinite;
+}
+@keyframes trace-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .bar-live {
+  .tbar-live::after,
+  .trace-spinner,
+  .status-badge[data-state="running"] .status-dot {
     animation: none;
   }
 }
 
-/* A long idle stretch cut out of the time axis. Opaque, so bars read as broken there. */
-.idle-break {
-  background: repeating-linear-gradient(135deg, var(--muted) 0 4px, var(--card) 4px 8px);
-}
-
-/* Agent steps inside a task bar (web/src/components/ui/agent-steps.tsx):
-   tool calls in the actor color, model calls a lighter shade, failures red.
-   The task's own bar fades so the steps stand out on it. */
-.task-fill {
-  background-color: color-mix(in oklab, var(--actor-c) 32%, transparent);
-}
 .step-tool {
-  background-color: var(--actor-c);
+  background-color: var(--seg-tool);
 }
 .step-llm {
-  background-color: color-mix(in oklab, var(--actor-c) 45%, white);
+  background-color: var(--seg-llm);
 }
 .step-other {
-  background-color: color-mix(in oklab, var(--actor-c) 60%, var(--foreground));
+  background-color: var(--seg-other);
 }
 .step-error {
   background-color: var(--destructive);

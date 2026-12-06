@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AgentTrace, formatSpan, type TraceSpan } from "@/components/ui/agent-trace";
-import { formatStepDur, StepList, StepMarks, stepTotals } from "@/components/ui/agent-steps";
+import { formatStepDur, StepList, StepMarks, stepText, stepTotals, type TraceStep } from "@/components/ui/agent-steps";
+import { iconFor, SpanIcon } from "@/lib/span-icons";
 import { actorKey, actorLabel, actorStyle, assignColors } from "@/lib/actor";
 import { formatIdle, timeScale, type TimeScale } from "@/lib/timescale";
 import { cn } from "@/lib/utils";
@@ -8,11 +9,10 @@ import { api, featureTags, traceState, type TraceDetail, type TraceState, type T
 
 const POLL_MS = 2000;
 const PAGE = 100;
-const MAX_TRACES = 1000; // the API's largest page
+const MAX_TRACES = 1000;
 
 export function App() {
   const [traces, setTraces] = useState<TraceSummary[]>([]);
-  // The open trace lives in the URL hash (#<traceId>), so a link opens it.
   const [selectedId, setSelectedId] = useState<string | null>(() => hashTrace());
   useEffect(() => {
     if (selectedId && hashTrace() !== selectedId) history.replaceState(null, "", `#${selectedId}`);
@@ -31,7 +31,6 @@ export function App() {
   const [limit, setLimit] = useState(PAGE);
   const [focusActor, setFocusActor] = useState<string | null>(null);
 
-  // Poll the trace list; new exports show up without a reload.
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -52,8 +51,6 @@ export function App() {
     };
   }, [limit]);
 
-  // Refetch the selected trace on every poll: running bars grow, and PR
-  // state can change without the trace list changing.
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), POLL_MS);
@@ -71,12 +68,8 @@ export function App() {
     };
   }, [selectedId, tick]);
 
-  // The panel reads the picked span from the latest fetch, never a snapshot.
-  // With nothing picked it shows the root span.
-  const picked = detail ? (detail.spans.find((s) => s.id === pickedId) ?? rootSpan(detail.spans)) : null;
-  // The component knows ok | error | cached; running spans are drawn as ok
-  // and labelled "running" in their detail and in the panel.
-  // One color per actor in this trace, never shared within it.
+  const pickedStep = useMemo(() => (detail && pickedId ? findStep(detail.spans, pickedId) : null), [detail, pickedId]);
+  const picked = detail ? (detail.spans.find((s) => s.id === pickedId) ?? (pickedStep ? null : rootSpan(detail.spans))) : null;
   const colors = useMemo(() => assignColors((detail?.spans ?? []).flatMap((s) => (s.actor ? [s.actor] : []))), [detail]);
   const componentSpans = useMemo(
     () =>
@@ -99,7 +92,6 @@ export function App() {
     setFocusActor(null);
   };
   const legend = useMemo(() => actorCounts(detail?.spans ?? []), [detail]);
-  // Running traces first; otherwise newest write first, as the API sends them.
   const sidebar = useMemo(() => [...traces].sort((a, b) => Number(b.running > 0) - Number(a.running > 0)), [traces]);
 
   return (
@@ -182,8 +174,6 @@ export function App() {
                 <Legend actors={legend} colors={colors} focus={focusActor} onFocus={setFocusActor} />
               )}
               <AgentTrace
-                // Remount only when switching traces. Updates to the same trace
-                // (running bars growing) re-render in place and seek to the end.
                 key={detail.traceId}
                 spans={componentSpans}
                 duration={detail.duration}
@@ -194,13 +184,21 @@ export function App() {
                 runId={detail.traceId.slice(0, 8)}
                 model={detail.model}
                 status={traceState(detail.running, detail.errors)}
-                selectedId={picked?.id ?? null}
+                errors={detail.errors}
+                selectedId={pickedStep?.step.id ?? picked?.id ?? null}
                 focusActor={focusActor}
                 defaultTime={detail.duration}
-                autoPlay={false}
-                showTransport={false}
                 onSpanSelect={(s) => setPickedId(s.id)}
+                onStepSelect={(st) => setPickedId(st.id)}
               />
+              {pickedStep && (
+                <StepPanel
+                  step={pickedStep.step}
+                  task={pickedStep.task}
+                  color={pickedStep.task.actor ? colors.get(actorKey(pickedStep.task.actor)) : undefined}
+                  onOpenSpan={(id) => setPickedId(id)}
+                />
+              )}
               {picked && (
                 <SpanPanel
                   span={picked}
@@ -227,7 +225,6 @@ const STATE_CHIP: Record<TraceState, string> = {
   completed: "",
 };
 
-/** Sidebar chip, by the same rule as the header badge. */
 function StateChip({ state, running, errors }: { state: TraceState; running: number; errors: number }) {
   if (state === "completed") return null;
   const text = state === "running" ? `Running${errors > 0 ? ` · ${errors} err` : ""}` : `Failed · ${errors} err`;
@@ -238,7 +235,6 @@ function StateChip({ state, running, errors }: { state: TraceState; running: num
   );
 }
 
-/** The span the panel shows when none is picked: the first top-level span. */
 function rootSpan(spans: ViewSpan[]): ViewSpan | null {
   const ids = new Set(spans.map((s) => s.id));
   const tops = spans.filter((s) => !s.parentId || !ids.has(s.parentId));
@@ -247,7 +243,6 @@ function rootSpan(spans: ViewSpan[]): ViewSpan | null {
 
 type ActorCount = { key: string; name: string; count: number };
 
-/** Spans per actor, in order of first appearance. Feature rows have no actor. */
 function actorCounts(spans: ViewSpan[]): ActorCount[] {
   const out = new Map<string, ActorCount>();
   for (const s of [...spans].sort((a, b) => a.start - b.start)) {
@@ -260,7 +255,6 @@ function actorCounts(spans: ViewSpan[]): ActorCount[] {
   return [...out.values()];
 }
 
-/** Actor pills with counts. Clicking one dims everyone else's rows; clicking it again undoes that. */
 function Legend({
   actors,
   colors,
@@ -308,7 +302,6 @@ function Legend({
   );
 }
 
-/** A small stack of actor colors for a sidebar row. */
 function ActorDots({ actors }: { actors: string[] }) {
   if (actors.length === 0) return null;
   const shown = actors.slice(0, 5);
@@ -322,10 +315,8 @@ function ActorDots({ actors }: { actors: string[] }) {
   );
 }
 
-/** Visible characters of a name in a narrow gutter; past this, names look alike. */
 const CUT = 24;
 
-/** Adds a hint to siblings whose labels look the same once cut: the task.id suffix, else the span id's. */
 function withHints(spans: ViewSpan[]): ViewSpan[] {
   const groups = new Map<string, ViewSpan[]>();
   for (const s of spans) {
@@ -349,6 +340,79 @@ function withHints(spans: ViewSpan[]): ViewSpan[] {
     }
   }
   return spans.map((s) => (hints.has(s.id) ? { ...s, hint: hints.get(s.id) } : s));
+}
+
+function findStep(spans: ViewSpan[], id: string): { step: TraceStep; task: ViewSpan } | null {
+  for (const task of spans) {
+    const step = task.steps?.find((st) => st.id === id);
+    if (step) return { step, task };
+  }
+  return null;
+}
+
+function StepPanel({
+  step,
+  task,
+  color,
+  onOpenSpan,
+}: {
+  step: TraceStep;
+  task: ViewSpan;
+  color?: string;
+  onOpenSpan: (spanId: string) => void;
+}) {
+  const subject = { kind: step.kind === "llm" ? ("llm" as const) : step.kind === "tool" ? ("tool" as const) : undefined, name: step.name, arg: step.arg };
+  return (
+    <section aria-label="Step details" className="bg-card text-card-foreground mt-4 rounded-xl border p-4 text-sm shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <SpanIcon subject={subject} size={20} className="trace-tile" />
+        <h2 className="min-w-0 font-medium break-words">{stepText(step)}</h2>
+        <span className="text-muted-foreground text-xs">{iconFor(subject).label}</span>
+      </div>
+      <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
+        <dt className="text-muted-foreground">Task</dt>
+        <dd className="flex min-w-0 items-center gap-1.5">
+          {task.actor && (
+            <span className="actor-pill shrink-0 rounded-full px-1.5 text-[10px] leading-4 font-medium" style={actorStyle(color)}>
+              {actorLabel(task.actor)}
+            </span>
+          )}
+          <button type="button" className="text-primary min-w-0 cursor-pointer truncate underline" onClick={() => onOpenSpan(task.id)}>
+            {task.title ?? task.label}
+          </button>
+        </dd>
+        <dt className="text-muted-foreground">Status</dt>
+        <dd className={cn("font-mono", step.status === "error" && "text-destructive", step.status === "running" && "text-primary")}>
+          {step.status === "error" ? "failed" : step.status}
+        </dd>
+        <dt className="text-muted-foreground">Kind</dt>
+        <dd className="font-mono">{step.kind === "llm" ? "model call" : step.kind === "tool" ? "tool call" : step.kind}</dd>
+        <dt className="text-muted-foreground">{step.kind === "llm" ? "Model" : "Name"}</dt>
+        <dd className="font-mono break-all">{step.name}</dd>
+        {step.arg && (
+          <>
+            <dt className="text-muted-foreground">Input</dt>
+            <dd className="font-mono break-all whitespace-pre-wrap">{step.arg}</dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">Started</dt>
+        <dd className="font-mono tabular-nums">+{formatStepDur(Math.max(0, step.start - task.start))} into the task</dd>
+        <dt className="text-muted-foreground">Duration</dt>
+        <dd className="font-mono tabular-nums">
+          {formatStepDur(Math.max(0, step.end - step.start))}
+          {step.status === "running" && " so far"}
+        </dd>
+        {step.tokens ? (
+          <>
+            <dt className="text-muted-foreground">Tokens</dt>
+            <dd className="font-mono tabular-nums">{step.tokens.toLocaleString()}</dd>
+          </>
+        ) : null}
+        <dt className="text-muted-foreground">Span id</dt>
+        <dd className="font-mono break-all">{step.id}</dd>
+      </dl>
+    </section>
+  );
 }
 
 const STATUS_TEXT: Record<string, string> = { ok: "ok", error: "error", cached: "cached", running: "running" };
@@ -481,7 +545,6 @@ function SpanPanel({
   );
 }
 
-/** The selected task's steps: totals, a timeline strip, and the full list. */
 function StepsSection({ span, scale, color }: { span: ViewSpan; scale: TimeScale; color?: string }) {
   const steps = span.steps ?? [];
   const t = stepTotals(steps);
@@ -521,7 +584,6 @@ function StepsSection({ span, scale, color }: { span: ViewSpan; scale: TimeScale
   );
 }
 
-/** work.*, task.* and gen_ai.* first: what this UI is about. */
 function attrRank(k: string) {
   if (k.startsWith("work.")) return 0;
   if (k.startsWith("task.")) return 1;
@@ -529,12 +591,10 @@ function attrRank(k: string) {
   return 3;
 }
 
-/** Text only: React escapes it, and nothing here is rendered as HTML. */
 function attrText(v: unknown): string {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
-/** Only http(s) links leave the page; anything else is dropped. */
 function safeURL(u: string): string | undefined {
   try {
     const p = new URL(u);
